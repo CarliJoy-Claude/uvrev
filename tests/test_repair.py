@@ -27,45 +27,40 @@ from uvrev.verify import Problem, find_problems, verify
 SAMPLE = "sampleproject"
 
 
-def module(project: UVRevProject) -> Path:
-    return project.site_packages[0] / "sample" / "simple.py"
+def module(synced_project: UVRevProject) -> Path:
+    return synced_project.site_packages[0] / "sample" / "simple.py"
 
 
-def marker(project: UVRevProject) -> Marker | None:
-    return read_marker(project.unprotected_marker_path)
+def marker(synced_project: UVRevProject) -> Marker | None:
+    return read_marker(synced_project.unprotected_marker_path)
 
 
-def ctimes(project: UVRevProject) -> dict[Path, int]:
-    venv = project.venv_path
+def ctimes(synced_project: UVRevProject) -> dict[Path, int]:
+    venv = synced_project.venv_path
     return {path: path.lstat().st_ctime_ns for path in (venv, *venv.rglob("*"))}
 
 
 @pytest.fixture
-def project(synced_project: UVRevProject) -> UVRevProject:
-    """Protected environment with sampleproject and peppercorn installed"""
-    assert marker(synced_project) is None
+def unprotected(synced_project: UVRevProject) -> UVRevProject:
+    mark_unprotected(synced_project)
     return synced_project
 
 
-@pytest.fixture
-def unprotected(project: UVRevProject) -> UVRevProject:
-    mark_unprotected(project)
-    return project
-
-
 class TestUnprotect:
-    def test_marks_and_makes_writable(self, project: UVRevProject) -> None:
-        changed, mark = mark_unprotected(project)
+    def test_marks_and_makes_writable(self, synced_project: UVRevProject) -> None:
+        changed, mark = mark_unprotected(synced_project)
 
         assert changed
-        assert mark == marker(project)
+        assert mark == marker(synced_project)
         assert mark.state == "post-chmod"
-        assert writable_paths(project.venv_path) != ()
+        assert writable_paths(synced_project.venv_path) != ()
         # the time is taken after chmod: nothing counts as changed
-        assert max(ctimes(project).values()) <= mark.stamp
-        assert changed_since(project, mark.stamp) == ()
+        assert max(ctimes(synced_project).values()) <= mark.stamp
+        assert changed_since(synced_project, mark.stamp) == ()
         # the marker is ignored by git
-        status = git("status", "--porcelain", project=project, capture_output=True)
+        status = git(
+            "status", "--porcelain", project=synced_project, capture_output=True
+        )
         assert status == ""
 
     def test_again_changes_nothing(self, unprotected: UVRevProject) -> None:
@@ -81,33 +76,33 @@ class TestUnprotect:
 
     @pytest.mark.parametrize("content", ["", "5\npre-chmod\n", "garbage"])
     def test_undefined_becomes_forced(
-        self, project: UVRevProject, content: str
+        self, synced_project: UVRevProject, content: str
     ) -> None:
         """An unprotect that did not finish, or a damaged marker"""
-        project.unprotected_marker_path.write_text(content)
+        synced_project.unprotected_marker_path.write_text(content)
 
-        changed, mark = mark_unprotected(project)
+        changed, mark = mark_unprotected(synced_project)
 
         assert changed
         assert mark.state == "forced"
-        assert marker(project) == mark
-        assert writable_paths(project.venv_path) != ()
+        assert marker(synced_project) == mark
+        assert writable_paths(synced_project.venv_path) != ()
 
         # forced is a defined state: nothing is done again
-        assert mark_unprotected(project) == (False, mark)
+        assert mark_unprotected(synced_project) == (False, mark)
 
-    def test_hotfix_right_after_is_found(self, project: UVRevProject) -> None:
+    def test_hotfix_right_after_is_found(self, synced_project: UVRevProject) -> None:
         """Also directly after unprotecting, see wait_for_clock"""
         for _ in range(20):
-            _, mark = mark_unprotected(project)
+            _, mark = mark_unprotected(synced_project)
 
-            module(project).write_text("print('hotfix')")
+            module(synced_project).write_text("print('hotfix')")
 
-            problems = changed_since(project, mark.stamp)
-            assert problems == (Problem("modified", module(project), SAMPLE),)  # type: ignore[arg-type]
-            assert repair(project) is not None
+            problems = changed_since(synced_project, mark.stamp)
+            assert problems == (Problem("modified", module(synced_project), SAMPLE),)  # type: ignore[arg-type]
+            assert repair(synced_project) is not None
 
-    def test_not_interrupted(self, project: UVRevProject) -> None:
+    def test_not_interrupted(self, synced_project: UVRevProject) -> None:
         """Ctrl+C is ignored while the venv is made writable"""
         handled: list[int] = []
         previous = signal.signal(
@@ -117,19 +112,21 @@ class TestUnprotect:
             os.kill(os.getpid(), signal.SIGINT)
             assert handled == [signal.SIGINT]
             # afterwards the handler is active again
-            mark_unprotected(project)
+            mark_unprotected(synced_project)
             assert signal.getsignal(signal.SIGINT) is not signal.SIG_IGN
         finally:
             signal.signal(signal.SIGINT, previous)
 
-    def test_chmod_fails(self, project: UVRevProject) -> None:
+    def test_chmod_fails(self, synced_project: UVRevProject) -> None:
         """If the venv can not be made writable, the state stays undefined"""
-        broken = UVRevProject(project.project_path, Settings(unprotect_mode="bogus"))
+        broken = UVRevProject(
+            synced_project.project_path, Settings(unprotect_mode="bogus")
+        )
 
         with pytest.raises(Exception, match="chmod"):
             mark_unprotected(broken)
 
-        mark = marker(project)
+        mark = marker(synced_project)
         assert mark is not None
         assert mark.state == "pre-chmod"
         assert not mark.is_defined
@@ -143,13 +140,15 @@ class TestUnprotect:
 
         assert marker(unprotected) == mark
 
-    def test_writable_venv_creates_no_marker(self, project: UVRevProject) -> None:
-        with writable_venv(project):
+    def test_writable_venv_creates_no_marker(
+        self, synced_project: UVRevProject
+    ) -> None:
+        with writable_venv(synced_project):
             pass
-        unprotect(project)
-        protect(project)
+        unprotect(synced_project)
+        protect(synced_project)
 
-        assert marker(project) is None
+        assert marker(synced_project) is None
 
 
 class TestChangedSince:
@@ -276,8 +275,8 @@ class TestChangedSince:
 
 
 class TestRepair:
-    def test_not_marked(self, project: UVRevProject) -> None:
-        assert repair(project) is None
+    def test_not_marked(self, synced_project: UVRevProject) -> None:
+        assert repair(synced_project) is None
 
     def test_fast(self, unprotected: UVRevProject) -> None:
         site = unprotected.site_packages[0]
@@ -325,13 +324,13 @@ class TestRepair:
         newest_source = module(unprotected).stat().st_mtime_ns
         assert all(path.stat().st_mtime_ns >= newest_source for path in compiled)
 
-    def test_no_bytecode_if_disabled(self, project: UVRevProject) -> None:
-        project = UVRevProject(project.project_path, Settings(compile_bytecode=False))
-        mark_unprotected(project)
-        pycache = module(project).parent / "__pycache__"
-        shutil.rmtree(pycache)
+    @pytest.mark.parametrize("settings", [Settings(compile_bytecode=False)])
+    def test_no_bytecode_if_disabled(self, synced_project: UVRevProject) -> None:
+        mark_unprotected(synced_project)
+        pycache = module(synced_project).parent / "__pycache__"
+        shutil.rmtree(pycache, ignore_errors=True)
 
-        repair(project)
+        repair(synced_project)
 
         assert not pycache.exists()
 
@@ -358,7 +357,7 @@ class TestRepair:
         assert added.parent.resolve() / added.name in result.removed_files
         assert not os.path.lexists(added)
         assert activate.read_text() == original_activate
-        # the prompt (the name of the project) and the interpreter are kept
+        # the prompt (the name of the synced_project) and the interpreter are kept
         assert config.read_text() == original_config
         assert unprotected.interpreter is not None
         assert not pth.exists() or "import os" not in pth.read_text()
@@ -368,7 +367,7 @@ class TestRepair:
         assert marker(unprotected) is None
 
     def test_config_created_again(self, unprotected: UVRevProject) -> None:
-        """Without pyvenv.cfg the prompt is the name of the project"""
+        """Without pyvenv.cfg the prompt is the name of the synced_project"""
         config = unprotected.venv_path / "pyvenv.cfg"
         config.unlink()
 
@@ -432,7 +431,7 @@ class TestRepair:
 
 class TestCli:
     def test_unprotect_and_protect(
-        self, invoke: Invoker, project: UVRevProject
+        self, invoke: Invoker, synced_project: UVRevProject
     ) -> None:
         result = invoke("unprotect")
 
@@ -447,17 +446,17 @@ class TestCli:
         assert "is already unprotected" in result.stderr
         assert "chmod" not in result.stderr
 
-        module(project).write_text("print('hotfix')")
+        module(synced_project).write_text("print('hotfix')")
         result = invoke("protect")
 
         assert result.exit_code == 0
         assert "1 package(s) reinstalled (sampleproject), 0 file(s) removed" in (
             result.stderr
         )
-        assert marker(project) is None
+        assert marker(synced_project) is None
 
-    def test_forced_warns(self, invoke: Invoker, project: UVRevProject) -> None:
-        project.unprotected_marker_path.write_text("")
+    def test_forced_warns(self, invoke: Invoker, synced_project: UVRevProject) -> None:
+        synced_project.unprotected_marker_path.write_text("")
 
         result = invoke("unprotect", "--json")
 
@@ -473,7 +472,7 @@ class TestCli:
         assert "uvrev sync --clean" not in result.stderr
 
     def test_other_environments_warning(
-        self, invoke: Invoker, project: UVRevProject, fake_basedir: Path
+        self, invoke: Invoker, synced_project: UVRevProject, fake_basedir: Path
     ) -> None:
         assert invoke("env", "create", "other").exit_code == 0
 
@@ -482,10 +481,12 @@ class TestCli:
         assert "There are other environments: other." in result.stderr
         assert "uvrev verify --fix" in result.stderr
 
-    def test_change_repairs_first(self, invoke: Invoker, project: UVRevProject) -> None:
+    def test_change_repairs_first(
+        self, invoke: Invoker, synced_project: UVRevProject
+    ) -> None:
         """A command that changes the environment repairs it first"""
         invoke("unprotect")
-        module(project).write_text("print('hotfix')")
+        module(synced_project).write_text("print('hotfix')")
 
         result = invoke("add", "six", "--json")
 
@@ -500,36 +501,40 @@ class TestCli:
         assert report["all_changed_dependencies"] == ["six"]
         # repaired before the packages were added
         assert result.stderr.index("Repairing") < result.stderr.index("uv add")
-        assert "hotfix" not in module(project).read_text()
-        assert marker(project) is None
-        assert writable_paths(project.venv_path) == ()
+        assert "hotfix" not in module(synced_project).read_text()
+        assert marker(synced_project) is None
+        assert writable_paths(synced_project.venv_path) == ()
 
-    def test_not_marked_no_repair(self, invoke: Invoker, project: UVRevProject) -> None:
+    def test_not_marked_no_repair(
+        self, invoke: Invoker, synced_project: UVRevProject
+    ) -> None:
         report = json.loads(invoke("sync", "--json").stdout)
 
         assert report["repair"] is None
 
     def test_dry_run_does_not_repair(
-        self, invoke: Invoker, project: UVRevProject
+        self, invoke: Invoker, synced_project: UVRevProject
     ) -> None:
         invoke("unprotect")
-        mark = marker(project)
-        module(project).write_text("print('hotfix')")
+        mark = marker(synced_project)
+        module(synced_project).write_text("print('hotfix')")
 
         result = invoke("add", "six", "--dry-run", "--json")
 
         assert result.exit_code == 0, result.output
         assert json.loads(result.stdout)["repair"] is None
-        assert "hotfix" in module(project).read_text()
-        assert marker(project) == mark
+        assert "hotfix" in module(synced_project).read_text()
+        assert marker(synced_project) == mark
 
-    def test_run_keeps_hotfix(self, invoke: Invoker, project: UVRevProject) -> None:
+    def test_run_keeps_hotfix(
+        self, invoke: Invoker, synced_project: UVRevProject
+    ) -> None:
         """uvrev run neither repairs nor syncs nor protects"""
         invoke("unprotect")
-        mark = marker(project)
-        module(project).write_text("print('hotfix')")
+        mark = marker(synced_project)
+        module(synced_project).write_text("print('hotfix')")
         # not in sync with uv.lock: uvrev run would sync a protected environment
-        shutil.rmtree(project.site_packages[0] / "peppercorn")
+        shutil.rmtree(synced_project.site_packages[0] / "peppercorn")
 
         result = invoke("run", "python", "-c", "import sample")
 
@@ -537,19 +542,22 @@ class TestCli:
         assert "uv sync" not in result.stderr
         assert "chmod" not in result.stderr
         assert "uv run --no-sync python" in result.stderr
-        assert "hotfix" in module(project).read_text()
-        assert marker(project) == mark
+        assert "hotfix" in module(synced_project).read_text()
+        assert marker(synced_project) == mark
 
     def test_repair_fails(
-        self, invoke: Invoker, project: UVRevProject, monkeypatch: pytest.MonkeyPatch
+        self,
+        invoke: Invoker,
+        synced_project: UVRevProject,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """The environment stays marked and the command fails"""
         monkeypatch.setenv("UV_PYTHON_DOWNLOADS", "never")
         invoke("unprotect")
-        mark = marker(project)
+        mark = marker(synced_project)
         # no interpreter for the pinned request
-        project.python_version_path.write_text("3.0.1\n")
-        (project.venv_path / "bin" / "python").unlink()
+        synced_project.python_version_path.write_text("3.0.1\n")
+        (synced_project.venv_path / "bin" / "python").unlink()
 
         result = invoke("sync", "--json")
 
@@ -557,11 +565,13 @@ class TestCli:
         report: dict[str, Any] = json.loads(result.stdout)
         assert report["status"] == "error"
         assert "uv venv" in report["error_message"]
-        assert marker(project) == mark
+        assert marker(synced_project) == mark
 
-    def test_venv_file_repaired(self, invoke: Invoker, project: UVRevProject) -> None:
+    def test_venv_file_repaired(
+        self, invoke: Invoker, synced_project: UVRevProject
+    ) -> None:
         invoke("unprotect")
-        activate = project.venv_path / "bin" / "activate"
+        activate = synced_project.venv_path / "bin" / "activate"
         original = activate.read_text()
         activate.write_text(original + "\n# changed")
 
@@ -570,14 +580,14 @@ class TestCli:
         assert result.exit_code == 0, result.output
         assert json.loads(result.stdout)["repair"]["regenerated"] is True
         assert activate.read_text() == original
-        assert marker(project) is None
+        assert marker(synced_project) is None
 
     def test_verify_fix_creates_venv_files_again(
-        self, invoke: Invoker, project: UVRevProject
+        self, invoke: Invoker, synced_project: UVRevProject
     ) -> None:
         """verify can not find changes of the files of the venv itself"""
         invoke("unprotect")
-        activate = project.venv_path / "bin" / "activate"
+        activate = synced_project.venv_path / "bin" / "activate"
         original = activate.read_text()
         activate.write_text(original + "\n# changed")
 
@@ -585,25 +595,25 @@ class TestCli:
         assert invoke("verify", "--fix").exit_code == 0
 
         assert activate.read_text() == original
-        assert writable_paths(project.venv_path) == ()
+        assert writable_paths(synced_project.venv_path) == ()
 
     def test_verify_fix_removes_mark(
-        self, invoke: Invoker, project: UVRevProject
+        self, invoke: Invoker, synced_project: UVRevProject
     ) -> None:
         invoke("unprotect")
-        module(project).write_text("print('hotfix')")
+        module(synced_project).write_text("print('hotfix')")
 
         assert invoke("verify", "--fix").exit_code == 0
 
-        assert marker(project) is None
-        assert writable_paths(project.venv_path) == ()
+        assert marker(synced_project) is None
+        assert writable_paths(synced_project.venv_path) == ()
 
     def test_verify_fix_keeps_mark_if_problems_remain(
         self, unprotected: UVRevProject
     ) -> None:
         mark = marker(unprotected)
 
-        def unfixable(project: UVRevProject) -> tuple[Problem, ...]:
+        def unfixable(synced_project: UVRevProject) -> tuple[Problem, ...]:
             return (Problem("modified", Path("broken.py")),)
 
         result = verify(unprotected, fix=True, find=unfixable)
@@ -611,14 +621,16 @@ class TestCli:
         assert result.remaining
         assert marker(unprotected) == mark
 
-    def test_verify_keeps_mark(self, invoke: Invoker, project: UVRevProject) -> None:
+    def test_verify_keeps_mark(
+        self, invoke: Invoker, synced_project: UVRevProject
+    ) -> None:
         """Only checking changes nothing"""
         invoke("unprotect")
-        mark = marker(project)
+        mark = marker(synced_project)
 
         assert invoke("verify").exit_code == 0
 
-        assert marker(project) == mark
+        assert marker(synced_project) == mark
 
 
 class TestSyncClean:
@@ -630,15 +642,15 @@ class TestSyncClean:
         return cache
 
     def test_clean(
-        self, invoke: Invoker, project: UVRevProject, private_cache: Path
+        self, invoke: Invoker, synced_project: UVRevProject, private_cache: Path
     ) -> None:
         # the way out of a state that can not be repaired
         invoke("unprotect")
-        config = project.venv_path / "pyvenv.cfg"
+        config = synced_project.venv_path / "pyvenv.cfg"
         original = config.read_text()
         config.write_text(original + "\n# changed")
-        module(project).write_text("print('hotfix')")
-        extra = project.site_packages[0] / "extra.py"
+        module(synced_project).write_text("print('hotfix')")
+        extra = synced_project.site_packages[0] / "extra.py"
         extra.write_text("")
         (private_cache / "left-over").mkdir(parents=True, exist_ok=True)
 
@@ -656,21 +668,23 @@ class TestSyncClean:
         # the venv is new, valid, protected and not marked
         assert "changed" not in config.read_text()
         assert not extra.exists()
-        assert find_problems(project) == ()
-        assert writable_paths(project.venv_path) == ()
-        assert marker(project) is None
+        assert find_problems(synced_project) == ()
+        assert writable_paths(synced_project.venv_path) == ()
+        assert marker(synced_project) is None
 
-    def test_clean_without_venv(self, invoke: Invoker, project: UVRevProject) -> None:
-        unprotect(project)
-        shutil.rmtree(project.venv_path)
+    def test_clean_without_venv(
+        self, invoke: Invoker, synced_project: UVRevProject
+    ) -> None:
+        unprotect(synced_project)
+        shutil.rmtree(synced_project.venv_path)
 
         result = invoke("sync", "--clean")
 
         assert result.exit_code == 0, result.output
-        assert find_problems(project) == ()
+        assert find_problems(synced_project) == ()
 
     def test_sync_option_in_report(
-        self, invoke: Invoker, project: UVRevProject
+        self, invoke: Invoker, synced_project: UVRevProject
     ) -> None:
         report = json.loads(invoke("sync", "--json").stdout)
 

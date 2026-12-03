@@ -116,13 +116,38 @@ def invoke() -> Invoker:
 
 
 @pytest.fixture
-def sample_project(fake_basedir: Path, data_dir: Path) -> UVRevProject:
+def project_path(fake_basedir: Path) -> Path:
+    """Folder of the project: the default environment.
+
+    Override it in a module or class, or with ``pytest.mark.parametrize``.
+    """
+    return fake_basedir / constants.DEFAULT_ENV
+
+
+@pytest.fixture
+def settings() -> Settings:
+    """Settings of the project.
+
+    Override it in a module or class, or with ``pytest.mark.parametrize``.
+    """
+    return Settings()
+
+
+@pytest.fixture
+def project(project_path: Path, settings: Settings) -> UVRevProject:
+    """The project in ``project_path``, it is not created"""
+    return UVRevProject(project_path, settings)
+
+
+@pytest.fixture
+def sample_project(
+    project: UVRevProject, fake_basedir: Path, data_dir: Path
+) -> UVRevProject:
     """Create a project with a lock file that is not yet installed"""
-    proj = UVRevProject(fake_basedir / constants.DEFAULT_ENV, Settings())
-    environment.create_env(fake_basedir, constants.DEFAULT_ENV, Settings())
-    shutil.copytree(data_dir / "sample", proj.project_path, dirs_exist_ok=True)
-    revisions.create_revision(proj, "Add sampleproject")
-    return proj
+    environment.create_env(fake_basedir, project.project_path.name, project.settings)
+    shutil.copytree(data_dir / "sample", project.project_path, dirs_exist_ok=True)
+    revisions.create_revision(project, "Add sampleproject")
+    return project
 
 
 def writable_paths(venv: Path) -> tuple[Path, ...]:
@@ -149,13 +174,18 @@ def synced_project(sample_project: UVRevProject) -> UVRevProject:
 
 
 @pytest.fixture
-def upgradeable_project(fake_basedir: Path, data_dir: Path) -> UVRevProject:
-    """Create a project with an uv.lock that can be updated"""
-    proj = UVRevProject(fake_basedir / constants.DEFAULT_ENV, Settings())
-    environment.create_env(fake_basedir, constants.DEFAULT_ENV, Settings())
-    shutil.copytree(data_dir / "upgradeable", proj.project_path, dirs_exist_ok=True)
-    revisions.create_revision(proj, "Add sampleproject")
-    return proj
+def upgradeable_project(
+    project: UVRevProject, fake_basedir: Path, data_dir: Path
+) -> UVRevProject:
+    """Project with sampleproject 3.0.0 (upgradeable to 4.0.0) and peppercorn 0.5
+
+    The packages are locked, but not installed: the lock file of the test data
+    can not be synced with every Python version.
+    """
+    environment.create_env(fake_basedir, project.project_path.name, project.settings)
+    shutil.copytree(data_dir / "upgradeable", project.project_path, dirs_exist_ok=True)
+    revisions.create_revision(project, "Add sampleproject")
+    return project
 
 
 def permissions(venv: Path) -> dict[Path, int]:

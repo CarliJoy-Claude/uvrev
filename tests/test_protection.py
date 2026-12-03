@@ -19,9 +19,8 @@ def mode(path: Path) -> int:
 
 
 @pytest.fixture
-def project(tmp_path: Path) -> UVRevProject:
+def fake_venv_project(project: UVRevProject, tmp_path: Path) -> UVRevProject:
     """A project with a fake venv: a file, a script and a symlink to an outside file"""
-    project = UVRevProject(tmp_path / "project", Settings())
     venv = project.venv_path
     (venv / "lib").mkdir(parents=True)
     (venv / "bin").mkdir()
@@ -41,10 +40,10 @@ MISSING_CHMOD = "uvrev-test-missing-chmod"
 
 
 class TestProtect:
-    def test_removes_write_keeps_rest(self, project: UVRevProject) -> None:
-        protect(project)
+    def test_removes_write_keeps_rest(self, fake_venv_project: UVRevProject) -> None:
+        protect(fake_venv_project)
 
-        venv = project.venv_path
+        venv = fake_venv_project.venv_path
         assert mode(venv) == 0o555
         # read permissions are kept as they are (not readable for others)
         assert mode(venv / "lib" / "module.py") == 0o440
@@ -52,82 +51,82 @@ class TestProtect:
         assert writable_paths(venv) == ()
 
     @pytest.mark.parametrize("name", constants.WRITABLE_VENV_FILES)
-    def test_stays_writable_for_owner(self, project: UVRevProject, name: str) -> None:
+    def test_stays_writable_for_owner(
+        self, fake_venv_project: UVRevProject, name: str
+    ) -> None:
         """uv opens the lock of the venv for writing, also to only read the venv,
         and rewrites pyvenv.cfg"""
-        path = project.venv_path / name
+        path = fake_venv_project.venv_path / name
         path.touch()
         path.chmod(0o664)
 
-        protect(project)
+        protect(fake_venv_project)
 
         assert mode(path) == 0o644
-        assert mode(project.venv_path) == 0o555
+        assert mode(fake_venv_project.venv_path) == 0o555
 
     @pytest.mark.parametrize("name", constants.WRITABLE_VENV_FILES)
     def test_linked_writable_untouched(
-        self, project: UVRevProject, tmp_path: Path, name: str
+        self, fake_venv_project: UVRevProject, tmp_path: Path, name: str
     ) -> None:
         """A link is not followed: its target stays as it is"""
         outside = tmp_path / "outside"
         outside.touch()
         outside.chmod(0o444)
-        (project.venv_path / name).symlink_to(outside)
+        (fake_venv_project.venv_path / name).symlink_to(outside)
 
-        protect(project)
+        protect(fake_venv_project)
 
         assert mode(outside) == 0o444
 
     def test_symlink_target_untouched(
-        self, project: UVRevProject, tmp_path: Path
+        self, fake_venv_project: UVRevProject, tmp_path: Path
     ) -> None:
         """The interpreter the venv links to must not be changed"""
-        protect(project)
+        protect(fake_venv_project)
 
         assert mode(tmp_path / "python") == 0o755
 
-    def test_unprotect(self, project: UVRevProject) -> None:
-        protect(project)
+    def test_unprotect(self, fake_venv_project: UVRevProject) -> None:
+        protect(fake_venv_project)
 
-        unprotect(project)
+        unprotect(fake_venv_project)
 
-        venv = project.venv_path
+        venv = fake_venv_project.venv_path
         assert mode(venv / "lib") == 0o755
         assert mode(venv / "lib" / "module.py") == 0o640
         assert mode(venv / "bin" / "script") == 0o755
 
-    def test_configured_modes(self, project: UVRevProject) -> None:
-        project = UVRevProject(
-            project.project_path, Settings(protect_mode="go-w", unprotect_mode="g+w")
-        )
-        (project.venv_path / "lib" / "module.py").chmod(0o666)
+    @pytest.mark.parametrize(
+        "settings", [Settings(protect_mode="go-w", unprotect_mode="g+w")]
+    )
+    def test_configured_modes(self, fake_venv_project: UVRevProject) -> None:
+        (fake_venv_project.venv_path / "lib" / "module.py").chmod(0o666)
 
-        protect(project)
-        assert mode(project.venv_path / "lib" / "module.py") == 0o644
+        protect(fake_venv_project)
+        assert mode(fake_venv_project.venv_path / "lib" / "module.py") == 0o644
 
-        unprotect(project)
-        assert mode(project.venv_path / "lib" / "module.py") == 0o664
+        unprotect(fake_venv_project)
+        assert mode(fake_venv_project.venv_path / "lib" / "module.py") == 0o664
 
-    def test_missing_venv(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize("settings", [Settings(chmod_command=MISSING_CHMOD)])
+    def test_missing_venv(self, project: UVRevProject) -> None:
         """Nothing happens if the venv does not exist (yet), chmod is not needed"""
-        project = UVRevProject(tmp_path, Settings(chmod_command=MISSING_CHMOD))
 
         protect(project)
         unprotect(project)
 
-    def test_invalid_mode(self, project: UVRevProject) -> None:
-        project = UVRevProject(project.project_path, Settings(protect_mode="bogus"))
+    @pytest.mark.parametrize("settings", [Settings(protect_mode="bogus")])
+    def test_invalid_mode(self, fake_venv_project: UVRevProject) -> None:
 
         with pytest.raises(SubprocessFailure, match=r"chmod -R bogus \.venv"):
-            protect(project)
+            protect(fake_venv_project)
 
-    def test_chmod_missing(self, project: UVRevProject) -> None:
-        project = UVRevProject(
-            project.project_path, Settings(chmod_command=MISSING_CHMOD)
-        )
+    @pytest.mark.parametrize("settings", [Settings(chmod_command=MISSING_CHMOD)])
+    def test_chmod_missing(self, fake_venv_project: UVRevProject) -> None:
 
         with pytest.raises(ChmodNotFoundError) as exc_info:
-            protect(project)
+            protect(fake_venv_project)
 
         message = exc_info.value.format_message()
         assert f"'{MISSING_CHMOD}' command was not found" in message
@@ -142,63 +141,62 @@ class TestProtect:
 class TestDenied:
     """The protection really denies changes"""
 
-    def test_write(self, project: UVRevProject) -> None:
-        protect(project)
+    def test_write(self, fake_venv_project: UVRevProject) -> None:
+        protect(fake_venv_project)
 
         with pytest.raises(PermissionError):
-            (project.venv_path / "lib" / "module.py").write_text("x = 2")
+            (fake_venv_project.venv_path / "lib" / "module.py").write_text("x = 2")
 
-    def test_create_and_delete(self, project: UVRevProject) -> None:
-        protect(project)
+    def test_create_and_delete(self, fake_venv_project: UVRevProject) -> None:
+        protect(fake_venv_project)
 
         with pytest.raises(PermissionError):
-            (project.venv_path / "lib" / "new.py").touch()
+            (fake_venv_project.venv_path / "lib" / "new.py").touch()
         with pytest.raises(PermissionError):
-            (project.venv_path / "lib" / "module.py").unlink()
+            (fake_venv_project.venv_path / "lib" / "module.py").unlink()
 
-    def test_writable_again(self, project: UVRevProject) -> None:
-        protect(project)
+    def test_writable_again(self, fake_venv_project: UVRevProject) -> None:
+        protect(fake_venv_project)
 
-        with writable_venv(project):
-            (project.venv_path / "lib" / "module.py").write_text("x = 2")
-            (project.venv_path / "lib" / "new.py").touch()
+        with writable_venv(fake_venv_project):
+            (fake_venv_project.venv_path / "lib" / "module.py").write_text("x = 2")
+            (fake_venv_project.venv_path / "lib" / "new.py").touch()
 
 
 class TestWritableVenv:
-    def test_protected_afterwards(self, project: UVRevProject) -> None:
-        protect(project)
+    def test_protected_afterwards(self, fake_venv_project: UVRevProject) -> None:
+        protect(fake_venv_project)
 
-        with writable_venv(project):
-            assert mode(project.venv_path / "lib" / "module.py") == 0o640
+        with writable_venv(fake_venv_project):
+            assert mode(fake_venv_project.venv_path / "lib" / "module.py") == 0o640
 
-        assert writable_paths(project.venv_path) == ()
+        assert writable_paths(fake_venv_project.venv_path) == ()
 
-    def test_protected_after_failure(self, project: UVRevProject) -> None:
-        with pytest.raises(RuntimeError), writable_venv(project):
+    def test_protected_after_failure(self, fake_venv_project: UVRevProject) -> None:
+        with pytest.raises(RuntimeError), writable_venv(fake_venv_project):
             raise RuntimeError("uv failed")
 
-        assert writable_paths(project.venv_path) == ()
+        assert writable_paths(fake_venv_project.venv_path) == ()
 
-    def test_venv_created_within(self, tmp_path: Path) -> None:
+    def test_venv_created_within(self, project: UVRevProject) -> None:
         """uv may create the venv within the block, it is protected anyway"""
-        project = UVRevProject(tmp_path, Settings())
+        project.project_path.mkdir(parents=True)
 
         with writable_venv(project):
             project.venv_path.mkdir()
 
         assert mode(project.venv_path) == 0o555
 
-    def test_protection_disabled(self, project: UVRevProject) -> None:
+    @pytest.mark.parametrize(
+        "settings", [Settings(protect=False, chmod_command=MISSING_CHMOD)]
+    )
+    def test_protection_disabled(self, fake_venv_project: UVRevProject) -> None:
         """Without protection nothing is changed, chmod is not needed"""
-        project = UVRevProject(
-            project.project_path,
-            Settings(protect=False, chmod_command=MISSING_CHMOD),
-        )
 
-        with writable_venv(project):
+        with writable_venv(fake_venv_project):
             pass
 
-        assert mode(project.venv_path / "lib" / "module.py") == 0o640
+        assert mode(fake_venv_project.venv_path / "lib" / "module.py") == 0o640
 
 
 class TestCli:

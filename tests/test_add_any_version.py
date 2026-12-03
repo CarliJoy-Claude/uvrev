@@ -1,25 +1,23 @@
 """uvrev add NAME means "any version": it replaces an existing constraint"""
 
 import json
-from pathlib import Path
 from typing import Any
 
 import pytest
 from click.testing import Result
 from conftest import Invoker
 
-from uvrev import constants
 from uvrev.commands import git, uv
 from uvrev.io import read_pyproject, write_pyproject
 from uvrev.parser import any_version, parse_pyproject_deps
-from uvrev.settings import Settings
 from uvrev.types import UVRevProject
 
 
 @pytest.fixture
-def project(invoke: Invoker, fake_basedir: Path) -> UVRevProject:
+def project(project: UVRevProject, invoke: Invoker) -> UVRevProject:
+    """The default project, created by the cli"""
     assert invoke("env", "create").exit_code == 0
-    return UVRevProject(fake_basedir / constants.DEFAULT_ENV, Settings())
+    return project
 
 
 def dependencies(project: UVRevProject) -> list[str]:

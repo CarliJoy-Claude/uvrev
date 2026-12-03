@@ -24,9 +24,8 @@ from uvrev.types import UVRevProject
 
 def create_fake_env(path: Path) -> None:
     path.mkdir(parents=True, exist_ok=True)
-    proj = UVRevProject(path, Settings())
-    proj.lock_path.touch()
-    proj.pyproject_path.write_text("[tool.uv]\npackage = false\n")
+    (path / constants.LOCK_FILE).touch()
+    (path / constants.PYPROJECT_FILE).write_text("[tool.uv]\npackage = false\n")
 
 
 @pytest.fixture(scope="module")
@@ -224,38 +223,38 @@ class TestEnvCreate:
 class TestEnvCreateIdempotent:
     """uvrev env create on existing environments and uvrev env fix"""
 
-    def test_create_again(self, invoke: Invoker, fake_basedir: Path) -> None:
+    def test_create_again(
+        self, invoke: Invoker, project: UVRevProject, fake_basedir: Path
+    ) -> None:
         assert invoke("env", "create").exit_code == 0
-        proj = UVRevProject(fake_basedir / constants.DEFAULT_ENV, Settings())
-        head = git("rev-parse", "HEAD", project=proj, capture_output=True)
+        head = git("rev-parse", "HEAD", project=project, capture_output=True)
 
         result = invoke("env", "create", "--python", "3.99")
 
         # nothing is done, the Python version is not checked
         assert result.exit_code == 0, result.output
         assert "already exists" in result.output
-        assert git("rev-parse", "HEAD", project=proj, capture_output=True) == head
+        assert git("rev-parse", "HEAD", project=project, capture_output=True) == head
         # also the function itself is idempotent
         assert (
             environment.create_env(fake_basedir, constants.DEFAULT_ENV, Settings())
-            == proj
+            == project
         )
 
-    def test_created_marker(self, invoke: Invoker, fake_basedir: Path) -> None:
+    def test_created_marker(self, invoke: Invoker, project: UVRevProject) -> None:
         assert invoke("env", "create").exit_code == 0
-        proj = UVRevProject(fake_basedir / constants.DEFAULT_ENV, Settings())
 
-        assert proj.created_marker_path.read_text().strip() == version("uvrev")
+        assert project.created_marker_path.read_text().strip() == version("uvrev")
         # the marker is ignored by git
-        status = git("status", "--porcelain", project=proj, capture_output=True)
+        status = git("status", "--porcelain", project=project, capture_output=True)
         assert status == ""
         # the initial revision is an annotated tag as well
-        tag_type = git("cat-file", "-t", "rev_0", project=proj, capture_output=True)
+        tag_type = git("cat-file", "-t", "rev_0", project=project, capture_output=True)
         assert tag_type.strip() == "tag"
 
-    def test_force(self, invoke: Invoker, fake_basedir: Path) -> None:
+    def test_force(self, invoke: Invoker, project: UVRevProject) -> None:
         """--force deletes environments that were not created successfully"""
-        target = fake_basedir / constants.DEFAULT_ENV
+        target = project.project_path
         create_fake_env(target)
         target.joinpath("leftover").touch()
 
@@ -267,10 +266,13 @@ class TestEnvCreateIdempotent:
         result = invoke("env", "create", "--force")
         assert result.exit_code == 0, result.output
         assert not target.joinpath("leftover").exists()
-        assert UVRevProject(target, Settings()).created_successfully()
+        assert project.created_successfully()
 
-    def test_warning_and_fix(self, invoke: Invoker, fake_basedir: Path) -> None:
-        target = fake_basedir / "old"
+    def test_warning_and_fix(
+        self, invoke: Invoker, project: UVRevProject, fake_basedir: Path
+    ) -> None:
+        old = UVRevProject(fake_basedir / "old", Settings())
+        target = old.project_path
         create_fake_env(target)
 
         result = invoke("path", "-e", "old")
@@ -283,7 +285,7 @@ class TestEnvCreateIdempotent:
         result = invoke("env", "fix", "old")
         assert result.exit_code == 0
         assert "is not a git repository" in result.output
-        assert UVRevProject(target, Settings()).created_successfully()
+        assert old.created_successfully()
         exclude = target / ".git" / "info" / "exclude"
         ignored = (
             f"{constants.CREATED_MARKER_FILE}\n{constants.UNPROTECTED_MARKER_FILE}\n"
@@ -313,13 +315,14 @@ class TestEnvironments:
         uv_table: Any = read_pyproject(proj)["tool"]["uv"]
         return list(uv_table.get("environments", []))
 
-    def test_created_with_installed(self, invoke: Invoker, fake_basedir: Path) -> None:
+    def test_created_with_installed(
+        self, invoke: Invoker, project: UVRevProject
+    ) -> None:
         """Without setting, the installed versions matching requires-python"""
         assert invoke("env", "create").exit_code == 0
-        proj = UVRevProject(fake_basedir / constants.DEFAULT_ENV, Settings())
-        pinned = proj.python_version_path.read_text().strip()
+        pinned = project.python_version_path.read_text().strip()
 
-        markers = self.environments(proj)
+        markers = self.environments(project)
         assert markers
         assert any(f"python_version == '{pinned}' and" in m for m in markers)
         assert all(
@@ -337,12 +340,11 @@ class TestEnvironments:
     def test_setting(
         self,
         invoke: Invoker,
-        fake_basedir: Path,
+        project: UVRevProject,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         assert invoke("env", "create").exit_code == 0
-        proj = UVRevProject(fake_basedir / constants.DEFAULT_ENV, Settings())
-        pinned = proj.python_version_path.read_text().strip()
+        pinned = project.python_version_path.read_text().strip()
 
         # no supported version (3.0 is below requires-python):
         # tool.uv.environments is removed
@@ -350,7 +352,7 @@ class TestEnvironments:
         report = parse_report(invoke("upgrade", "--json"))
         assert report["revision"] == 1
         assert report["environments"]["new"] == []
-        assert self.environments(proj) == []
+        assert self.environments(project) == []
 
         # versions below requires-python are not used
         monkeypatch.setenv(constants.PYTHON_VERSIONS_SUPPORTED_ENV, f"3.0, {pinned}")
@@ -363,8 +365,8 @@ class TestEnvironments:
             "old": [],
             "new": list(environment.environment_markers((pinned,))),
         }
-        assert self.environments(proj) == report["environments"]["new"]
-        message = git("log", "-1", "--format=%B", project=proj, capture_output=True)
+        assert self.environments(project) == report["environments"]["new"]
+        message = git("log", "-1", "--format=%B", project=project, capture_output=True)
         assert "Environments:" in message
 
         # nothing to update anymore
@@ -375,7 +377,7 @@ class TestEnvironments:
         # sync and restore don't update the environments
         assert invoke("sync").exit_code == 0
         assert invoke("restore", "1").exit_code == 0
-        assert self.environments(proj) == []
+        assert self.environments(project) == []
 
     def test_invalid_setting(
         self,

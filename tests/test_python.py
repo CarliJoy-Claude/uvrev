@@ -42,9 +42,10 @@ def two_pythons() -> tuple[str, str]:
 
 
 @pytest.fixture
-def project(fake_basedir: Path) -> UVRevProject:
+def project(project: UVRevProject, fake_basedir: Path) -> UVRevProject:
     """Freshly created project (revision 0)"""
-    return environment.create_env(fake_basedir, constants.DEFAULT_ENV, Settings())
+    environment.create_env(fake_basedir, project.project_path.name, project.settings)
+    return project
 
 
 def pinned(proj: UVRevProject) -> str:
@@ -153,11 +154,11 @@ class TestPythonLock:
         assert result.exit_code == 0, result.output
         assert python_version(project) == before
 
-    def test_create_with_python(self, fake_basedir: Path) -> None:
+    def test_create_with_python(
+        self, project: UVRevProject, fake_basedir: Path
+    ) -> None:
         """The given Python version is pinned"""
-        version = get_python_version(
-            environment.create_env(fake_basedir, "default", Settings())
-        )
+        version = get_python_version(project)
         assert version is not None
         minor = f"{version.major}.{version.minor}"
 
@@ -166,15 +167,16 @@ class TestPythonLock:
         assert result.exit_code == 0, result.output
         assert pinned(UVRevProject(fake_basedir / "pinned", Settings())) == minor
 
-    def test_broken_interpreter(self, tmp_path: Path) -> None:
-        proj = UVRevProject(tmp_path, Settings())
-        python = proj.venv_path / "bin" / "python"
+    def test_broken_interpreter(self, project: UVRevProject, tmp_path: Path) -> None:
+        """An empty folder: the venv of the created project links the real Python"""
+        project = UVRevProject(tmp_path, Settings())
+        python = project.venv_path / "bin" / "python"
         python.parent.mkdir(parents=True)
         python.write_text("#!/bin/sh\nexit 1\n")
         python.chmod(0o755)
 
         with pytest.raises(SubprocessFailure):
-            get_python_version(proj)
+            get_python_version(project)
 
 
 class TestUpgradePython:

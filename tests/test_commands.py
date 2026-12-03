@@ -19,14 +19,15 @@ class TestFailing:
         "cmd",
         [pytest.param(commands.git, id="git"), pytest.param(commands.uv, id="uv")],
     )
-    def test_fail(self, cmd: Command, tmp_path: Path) -> None:
-        proj = UVRevProject(tmp_path, Settings())
+    def test_fail(self, cmd: Command, project: UVRevProject) -> None:
+        project.project_path.mkdir(parents=True)
         with pytest.raises(SubprocessFailure):
-            cmd("not-a-valid-command", project=proj)
+            cmd("not-a-valid-command", project=project)
 
 
 class TestUV:
-    def test_environ(self) -> None:
+    @pytest.mark.parametrize("settings", [Settings(compile_bytecode=False)])
+    def test_environ(self, project: UVRevProject) -> None:
         """
         uv gets the environment without VIRTUAL_ENV (it confuses uv) and UV_PYTHON
         """
@@ -35,8 +36,6 @@ class TestUV:
             "UV_PYTHON": "3.8",
             "KEEP_ME": "IN",
         }
-        project = UVRevProject(Path("/"), Settings(compile_bytecode=False))
-
         env = uv_environ(project, environ)
 
         assert "VIRTUAL_ENV" not in env
@@ -47,11 +46,11 @@ class TestUV:
         assert environ["VIRTUAL_ENV"] == "/home/user/.venv"
 
     def test_virtual_env_ignored(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, project: UVRevProject, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A really activated other venv does not change the project's venv"""
         monkeypatch.setenv("VIRTUAL_ENV", str(tmp_path / "other" / ".venv"))
-        project = UVRevProject(tmp_path, Settings())
+        project.project_path.mkdir(parents=True)
 
         output = uv("--version", project=project, capture_output=True)
 
