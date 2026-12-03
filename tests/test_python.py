@@ -15,6 +15,7 @@ from uvrev.commands import TimingLog, git
 from uvrev.exceptions import SubprocessFailure
 from uvrev.interpreter import get_python_version
 from uvrev.io import read_pyproject
+from uvrev.options import python_request_callback
 from uvrev.protection import unprotect
 from uvrev.settings import Settings
 from uvrev.types import Runner, UVRevProject
@@ -591,6 +592,47 @@ class TestInterpreterPath:
         assert pinned(project) == str(interpreter)
         subject = last_commit_message(project).splitlines()[0]
         assert subject == f"(rev 1) Added: peppercorn; Pinned Python {interpreter}"
+
+    def test_launcher(self, project: UVRevProject, tmp_path: Path) -> None:
+        """The interpreter a launcher (e.g. the trampoline of pixi) starts is pinned
+
+        Otherwise uv creates the venv again on every sync, as its interpreter
+        is not the pinned one.
+        """
+        interpreter = real_interpreter(project)
+        launcher = tmp_path / "python"
+        launcher.write_text(f'#!/bin/sh\nexec {interpreter} "$@"\n')
+        launcher.chmod(0o755)
+
+        result = invoke("upgrade-python", str(launcher), "--json")
+
+        assert result.exit_code == 0, result.output
+        assert f"{launcher} starts the interpreter {interpreter}" in result.stderr
+        report: dict[str, Any] = json.loads(result.stdout)
+        assert report["arguments"] == [str(interpreter)]
+        assert pinned(project) == str(interpreter)
+
+    @pytest.mark.parametrize(
+        ("content", "mode"),
+        [
+            pytest.param("#!/bin/sh\nexit 1\n", 0o755, id="failing"),
+            pytest.param("#!/bin/sh\n", 0o755, id="no_output"),
+            pytest.param("#!/bin/sh\n", 0o644, id="not_executable"),
+            pytest.param("no shebang", 0o755, id="no_program"),
+        ],
+    )
+    def test_launcher_kept(self, tmp_path: Path, content: str, mode: int) -> None:
+        """A path that reports no interpreter is pinned as given: uv reports it"""
+        launcher = tmp_path / "python"
+        launcher.write_text(content)
+        launcher.chmod(mode)
+
+        assert python_request_callback(None, None, str(launcher)) == str(launcher)
+
+    def test_not_a_path(self) -> None:
+        """Versions are not asked, also not if they are files in the working directory"""
+        assert python_request_callback(None, None, "3.14") == "3.14"
+        assert python_request_callback(None, None, None) is None
 
     @pytest.mark.parametrize("kind", ["missing", "empty_folder"])
     def test_wrong_path(self, project: UVRevProject, kind: str, tmp_path: Path) -> None:

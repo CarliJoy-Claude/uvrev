@@ -253,10 +253,22 @@ def absolute_python_request(request: str, cwd: Path) -> str:
         >>> [absolute_python_request(r, cwd) for r in ("3.14", ">=3.13,<3.15", "pypy@3.11")]
         ['3.14', '>=3.13,<3.15', 'pypy@3.11']
     """
-    separators = tuple(filter(None, (os.sep, os.altsep)))
-    if not request.startswith("~") and not any(sep in request for sep in separators):
+    if not is_python_path(request):
         return request
     return os.path.normpath(cwd / Path(request).expanduser())
+
+
+def is_python_path(request: str) -> bool:
+    """True if a Python request is a path: it contains a path separator or starts with ``~``.
+
+    Examples:
+        >>> [is_python_path(r) for r in ("/usr/bin/python3", "./python", "~/python")]
+        [True, True, True]
+        >>> [is_python_path(r) for r in ("3.14", ">=3.13,<3.15", "pypy@3.11")]
+        [False, False, False]
+    """
+    separators = tuple(filter(None, (os.sep, os.altsep)))
+    return request.startswith("~") or any(sep in request for sep in separators)
 
 
 def same_python_request(first: str | None, second: str | None) -> bool:

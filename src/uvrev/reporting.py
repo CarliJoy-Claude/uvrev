@@ -91,10 +91,11 @@ def get_timings(ctx: click.Context | None) -> Timings:
 
 
 def get_runner_or_default(ctx: click.Context | None) -> Runner:
-    """The runner of the cli call, for the report of a failure.
+    """The runner of the cli call, also before its Services exist.
 
-    Like ``get_settings_or_defaults``: the failure can be that the Services
-    could not be created.
+    Like ``get_settings_or_defaults``: used for the report of a failure, which
+    can be that the Services could not be created, and while the options are
+    parsed (e.g. to ask the interpreter of ``--python``).
     """
     root = ctx.find_root() if ctx else None
     if root is not None and isinstance(root.obj, Services):

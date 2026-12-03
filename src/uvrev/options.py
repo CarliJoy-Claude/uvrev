@@ -15,7 +15,8 @@ import click
 from platformdirs import user_data_path
 
 from . import constants
-from .parser import absolute_python_request
+from .interpreter import pinnable_interpreter
+from .parser import absolute_python_request, is_python_path
 from .reporting import (
     get_runner_or_default,
     get_services,
@@ -164,7 +165,16 @@ def dry_run_option[F: Callable[..., Any]](f: F) -> F:
 
 
 def python_request_callback(
-    _ctx: click.Context | None, _param: click.Parameter | None, value: str | None
+    ctx: click.Context | None, _param: click.Parameter | None, value: str | None
 ) -> str | None:
-    """A relative path of an interpreter refers to the working directory"""
-    return absolute_python_request(value, Path.cwd()) if value else value
+    """The Python request to pin for the one given by the user.
+
+    A relative path of an interpreter refers to the working directory, and the
+    interpreter a launcher starts is pinned instead of it (``pinnable_interpreter``).
+    """
+    if not value or not is_python_path(value):
+        return value
+    python = Path(absolute_python_request(value, Path.cwd()))
+    return str(
+        pinnable_interpreter(python, get_runner_or_default(ctx), get_timings(ctx))
+    )

@@ -491,6 +491,9 @@ They first pin the request with `uv python pin`, then run their uv command (`uv 
 - A path can also be the folder of an installation that contains `bin/python` (e.g. another venv).
 - A relative path (`./bin/python`) refers to your working directory and is pinned as absolute path.
   A path is pinned as given (symlinks are kept), so the environment only works where that interpreter exists.
+- A path is pinned as the interpreter reports it (`sys.executable`): if it is a launcher that starts another
+  interpreter (e.g. the trampoline of [pixi](https://pixi.sh)), that interpreter is pinned, with a warning.
+  Otherwise uv would create the venv again and reinstall all packages on every `uv sync`.
 - `requires-python` is not changed, uv refuses requests that don't match it. So going back to an older
   version works the same way. `uvrev restore` restores the pinned request as well.
 - The revision tells what happened, e.g. `Upgraded Python: 3.13.9 → 3.14.1 (pinned 3.14)` (or `Downgraded`),

@@ -26,6 +26,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `uvrev verify --fix` deleted these files. The paths in `RECORD` are resolved now.
 - `uvrev verify` and the repair after `uvrev unprotect` are much faster: the metadata of a package was parsed
   again for every file in its `RECORD` (5.9 s → 1.0 s for an environment with numpy, pandas, scipy and matplotlib).
+- `--python PATH` (`env create`, `add`, `upgrade`, `upgrade-python`): if the path is a launcher that starts
+  another interpreter (e.g. the trampoline of pixi), the interpreter it starts (`sys.executable`) is pinned.
+  uv created the venv again and reinstalled all packages on every `uv sync`, as the venv did not use
+  the pinned interpreter. An environment that has a launcher pinned is fixed with `uvrev upgrade-python PATH`.
 
 ## [0.7.2] (2026-12-03)
 

@@ -53,6 +53,9 @@ ELAPSED_MESSAGE = "   ⮩ Executed in {seconds:.1f} seconds"
 # Prints the version of the running interpreter, PEP 440 compatible
 # (platform.python_version() can be e.g. "3.15.0a1+" which is no valid version)
 # One line, as the command is shown on stderr.
+# The path an interpreter was started by: a launcher (e.g. the trampoline of
+# pixi) reports the interpreter it starts. One line, as the command is shown.
+PRINT_EXECUTABLE = "import sys; print(sys.executable)"
 PRINT_PYTHON_VERSION = (
     "import sys; v = sys.version_info; "
     'pre = {"alpha": "a", "beta": "b", "candidate": "rc"}.get(v.releaselevel); '

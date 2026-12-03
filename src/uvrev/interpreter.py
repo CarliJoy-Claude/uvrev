@@ -14,8 +14,9 @@ from packaging.version import Version
 
 from . import constants
 from .commands import execute, uv
-from .exceptions import SubprocessFailure
-from .types import UVRevProject
+from .exceptions import CommandNotFoundError, SubprocessFailure
+from .terminal import warning
+from .types import Runner, Timings, UVRevProject
 
 
 def get_python_version(project: UVRevProject) -> Version | None:
@@ -52,6 +53,41 @@ def interpreter_version(python: Path, project: UVRevProject) -> Version:
         stderr=subprocess.PIPE,
     ).stdout
     return Version(output.strip())
+
+
+def pinnable_interpreter(python: Path, runner: Runner, timings: Timings) -> Path:
+    """The interpreter to pin for the path of an interpreter: its ``sys.executable``.
+
+    A launcher (e.g. the trampoline of pixi) starts another interpreter. If
+    the launcher is pinned, uv finds that the venv uses another interpreter and
+    creates it again, reinstalling all packages, on every ``uv sync``.
+    Symlinks are kept: Python reports the path it was started by.
+
+    Args:
+        python: Absolute path of an interpreter.
+        runner: Starts the interpreter.
+        timings: Records the time it took.
+
+    Returns:
+        The path the interpreter reports, unchanged if it is no file or fails
+        (uv reports a wrong request).
+    """
+    if not python.is_file():
+        return python
+    try:
+        output = execute(
+            (str(python), "-c", constants.PRINT_EXECUTABLE),
+            runner,
+            timings,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        ).stdout.strip()
+    except (SubprocessFailure, CommandNotFoundError, OSError):
+        return python
+    if not output or Path(output) == python:
+        return python
+    warning(f"{python} starts the interpreter {output}: it is pinned instead")
+    return Path(output)
 
 
 def update_python_lock(project: UVRevProject) -> None:
