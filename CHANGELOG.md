@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.7.2] (2026-12-03)
+
+### Changed
+
+- `tool.uv.environments` also restricts the resolution to the current `os_name`, `platform_system`,
+  `implementation_name` and `platform_python_implementation`. Existing environments get the new markers
+  with their next change (`add`, `remove`, `upgrade`, `upgrade-python`).
+  See the [README](README.md#supported-environments).
+
 ## [0.7.1] (2026-11-19)
 
 ### Changed
@@ -272,6 +281,7 @@ First real release.
 - `uvrev history` shows the revisions and `uvrev restore` goes back to a previous one.
 - `uvrev path` shows the location of an environment.
 
+[0.7.2]: https://gitlab.com/Kound/uvrev/-/compare/0.7.1...0.7.2
 [0.7.1]: https://gitlab.com/Kound/uvrev/-/compare/0.7...0.7.1
 [0.7]: https://gitlab.com/Kound/uvrev/-/compare/0.6...0.7
 [0.6]: https://gitlab.com/Kound/uvrev/-/compare/0.5...0.6

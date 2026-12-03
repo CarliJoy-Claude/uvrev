@@ -7,6 +7,7 @@ Changing the packages of an existing environment is in ``operations.py``.
 """
 
 import getpass
+import os
 import platform
 import shutil
 import socket
@@ -221,22 +222,39 @@ def supported_python_versions(
     return tuple(str(v) for v in sorted(versions) if v in spec)
 
 
+def platform_markers() -> tuple[tuple[str, str], ...]:
+    """Environment markers of the platform and Python running uvrev.
+
+    Pairs of marker name and value, in the order used in ``tool.uv.environments``.
+    """
+    return (
+        ("sys_platform", sys.platform),
+        ("os_name", os.name),
+        ("platform_system", platform.system()),
+        ("platform_machine", platform.machine()),
+        ("implementation_name", sys.implementation.name),
+        ("platform_python_implementation", platform.python_implementation()),
+    )
+
+
 def environment_markers(
     versions: tuple[str, ...],
-    sys_platform: str = sys.platform,
-    machine: str = platform.machine(),
+    markers: tuple[tuple[str, str], ...] = platform_markers(),
 ) -> tuple[str, ...]:
     """Markers for ``tool.uv.environments``, one per Python version.
 
-    >>> for marker in environment_markers(("3.12", "3.14"), "linux", "x86_64"):
+    All markers of an entry must match (``and``): separate entries would allow
+    every platform that matches only one of them.
+
+    >>> linux = (("sys_platform", "linux"), ("platform_machine", "x86_64"))
+    >>> for marker in environment_markers(("3.12", "3.14"), linux):
     ...     print(marker)
     python_version == '3.12' and sys_platform == 'linux' and platform_machine == 'x86_64'
     python_version == '3.14' and sys_platform == 'linux' and platform_machine == 'x86_64'
     """
+    platform_part = "".join(f" and {name} == '{value}'" for name, value in markers)
     return tuple(
-        f"python_version == '{version}' and sys_platform == '{sys_platform}'"
-        f" and platform_machine == '{machine}'"
-        for version in versions
+        f"python_version == '{version}'{platform_part}" for version in versions
     )
 
 
