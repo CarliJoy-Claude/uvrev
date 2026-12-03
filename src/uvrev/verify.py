@@ -83,13 +83,22 @@ def read_record(dist: Distribution) -> tuple[RecordEntry, ...]:
 
     Distribution.files is not used, as it omits files that do not exist
     (depending on the python version).
+
+    The folder of each path is resolved, so a file is known by the same path
+    as found in the venv (``venv_files``): e.g. ``../../../lib64/lib.so`` is
+    ``.venv/lib/lib.so``, as ``lib64`` is a link to ``lib``. The file itself
+    is not resolved, it can be a link installed by the package.
     """
+    folders: dict[str, Path] = {}
     entries = []
     for row in csv.reader((dist.read_text("RECORD") or "").splitlines()):
         name, hash_value, size = (*row, "", "")[:3]
         algorithm, _, digest = hash_value.partition("=")
         # normpath resolves entries like ../../../bin/script
-        path = Path(os.path.normpath(Path(str(dist.locate_file(name)))))
+        folder, filename = os.path.split(os.path.normpath(str(dist.locate_file(name))))
+        if folder not in folders:
+            folders[folder] = Path(os.path.realpath(folder))
+        path = folders[folder] / filename
         entries.append(
             RecordEntry(
                 path=path,

@@ -11,6 +11,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - README: the folders of uvrev and how to move them (`UVREV_BASE`, `UVREV_CACHE`, XDG variables).
   See the [README](README.md#folders).
 
+### Fixed
+
+- `uvrev verify` and the repair after `uvrev unprotect` took the files of packages installed to `lib64`
+  (e.g. `blosc`), a link to `lib`, for missing and their real files in `lib` for untracked.
+  `uvrev verify --fix` deleted these files. The paths in `RECORD` are resolved now.
+
 ## [0.7.2] (2026-12-03)
 
 ### Changed

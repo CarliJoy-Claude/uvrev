@@ -13,7 +13,7 @@ from uvrev.protection import unprotect
 from uvrev.reporting import Services
 from uvrev.settings import load_settings
 from uvrev.types import UVRevProject
-from uvrev.verify import Problem, VerifyResult, find_problems, verify
+from uvrev.verify import Problem, VerifyResult, file_hash, find_problems, verify
 
 SAMPLE = NormalizedName("sampleproject")
 
@@ -35,6 +35,25 @@ def module(project: UVRevProject) -> Path:
 
 def kinds(problems: tuple[Problem, ...]) -> set[tuple[str, str | None]]:
     return {(problem.kind, problem.package) for problem in problems}
+
+
+def add_library_via_link(project: UVRevProject) -> Path:
+    """Install a file like blosc does: RECORD lists it in lib64, a link to lib.
+
+    Returns:
+        The real path of the file (in lib).
+    """
+    unprotect(project)
+    venv = project.venv_path
+    if not (venv / "lib64").exists():
+        (venv / "lib64").symlink_to("lib")
+    library = venv / "lib" / "libsample.so"
+    library.write_bytes(b"library")
+    record = next(project.site_packages[0].glob("sampleproject-*.dist-info")) / "RECORD"
+    digest = file_hash(library, "sha256")
+    with record.open("a") as file:
+        file.write(f"../../../lib64/libsample.so,sha256={digest},7\n")
+    return library
 
 
 class TestFindProblems:
@@ -75,6 +94,21 @@ class TestFindProblems:
 
         script = synced_project.site_packages[0].parents[2] / "bin" / "sample"
         assert Problem("missing", script, SAMPLE) in problems
+
+    def test_file_in_linked_folder(self, synced_project: UVRevProject) -> None:
+        """A file in lib64 (a link to lib) is the same file as in lib"""
+        add_library_via_link(synced_project)
+
+        assert find_problems(synced_project) == ()
+
+    def test_missing_in_linked_folder(self, synced_project: UVRevProject) -> None:
+        """A missing file is reported by its real path"""
+        library = add_library_via_link(synced_project)
+        library.unlink()
+
+        problems = find_problems(synced_project)
+
+        assert problems == (Problem("missing", library.resolve(), SAMPLE),)
 
     def test_untracked(self, synced_project: UVRevProject) -> None:
         unprotect(synced_project)
@@ -159,6 +193,16 @@ class TestVerifyFix:
         assert Problem("modified", module(synced_project), SAMPLE) in result.problems
         assert "changed" not in module(synced_project).read_text()
         assert writable_paths(synced_project.venv_path) == ()
+
+    def test_keeps_file_in_linked_folder(self, synced_project: UVRevProject) -> None:
+        """--fix removed files in lib that RECORD lists in lib64"""
+        library = add_library_via_link(synced_project)
+
+        result = verify(synced_project, fix=True)
+
+        assert result.problems == ()
+        assert result.remaining == ()
+        assert library.read_bytes() == b"library"
 
     def test_nothing_to_fix(self, synced_project: UVRevProject) -> None:
         """--fix protects the venv again in any case"""
