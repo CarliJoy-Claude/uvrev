@@ -98,6 +98,24 @@ def show_cmd(cmd: tuple[str, ...]) -> None:
 
 
 @contextmanager
+def step(timings: Timings, name: TimedName) -> Iterator[None]:
+    """A step of uvrev itself that takes time: shown and timed like a command.
+
+    A step must not run commands, so no time is counted twice.
+
+    Args:
+        timings: Records the time of the step.
+        name: The function doing the step, e.g. ``check_files()``.
+    """
+    click.echo(
+        click.style("⏵ ", fg="red", bold=True) + click.style(name, fg="magenta"),
+        err=True,
+    )
+    with timings.timed(name):
+        yield
+
+
+@contextmanager
 def needs_command(command: str, environ: Mapping[str, str]) -> Iterator[None]:
     """Raise a clear error, if the command started within the block is missing.
 

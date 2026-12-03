@@ -221,12 +221,12 @@ class TestHash:
         digest = hashlib.sha256(b"wheel").hexdigest()
         spec = parse_spec(f"{source.as_uri()}#sha256={digest}")
 
-        request = tool_request(spec, (), None, tmp_path, uv)
+        request = tool_request(spec, (), None, tmp_path, uv, TimingLog())
         assert request.wheel_sha256 == digest
 
         wrong = parse_spec(f"{source.as_uri()}#sha256={SHA}")
         with pytest.raises(ToolError, match=f"is {digest}, but {SHA} was expected"):
-            tool_request(wrong, (), None, tmp_path, uv)
+            tool_request(wrong, (), None, tmp_path, uv, TimingLog())
 
 
 class TestDownload:
@@ -314,7 +314,7 @@ class TestDownload:
 
         wheel = parse_spec(url).wheel
         assert wheel is not None
-        fetch_wheel(wheel, tmp_path, no_download)
+        fetch_wheel(wheel, tmp_path, TimingLog(), no_download)
         assert ("integrity is not verified" in capsys.readouterr().err) is warned
 
 
@@ -323,14 +323,14 @@ class TestFetchWheel:
         wheel = parse_spec(str(tmp_path / "tool-1.0-py3-none-any.whl")).wheel
         assert wheel is not None
         with pytest.raises(ToolError, match="Can not read the wheel"):
-            fetch_wheel(wheel, tmp_path)
+            fetch_wheel(wheel, tmp_path, TimingLog())
 
     def test_download_failure(self, tmp_path: Path) -> None:
         # port 9 (discard) is closed: the connection is refused without network
         wheel = parse_spec("http://127.0.0.1:9/tool-1.0-py3-none-any.whl").wheel
         assert wheel is not None
         with pytest.raises(ToolError, match="Can not download the wheel"):
-            fetch_wheel(wheel, tmp_path)
+            fetch_wheel(wheel, tmp_path, TimingLog())
 
 
 class TestCheckEmbedded:

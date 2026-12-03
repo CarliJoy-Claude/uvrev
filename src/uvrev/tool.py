@@ -41,7 +41,7 @@ from packaging.version import Version
 from platformdirs import user_cache_path
 
 from . import constants
-from .commands import UvRunner, UvTool, execute, show_cmd
+from .commands import UvRunner, UvTool, execute, step
 from .exceptions import SubprocessFailure, ToolError
 from .protection import writable
 from .settings import Settings
@@ -350,7 +350,10 @@ type Downloader = Callable[[str, Path], None]
 
 
 def fetch_wheel(
-    wheel: WheelLocation, directory: Path, download_file: Downloader = download
+    wheel: WheelLocation,
+    directory: Path,
+    timings: Timings,
+    download_file: Downloader = download,
 ) -> Path:
     """Copy or download the wheel into the directory.
 
@@ -364,8 +367,8 @@ def fetch_wheel(
                 f"{wheel.source} is downloaded over plain http without "
                 "#sha256=<hex> in the URL, so its integrity is not verified"
             )
-        show_cmd(("download", wheel.source))
-        download_file(wheel.source, target)
+        with step(timings, f"download({wheel.source})"):
+            download_file(wheel.source, target)
     else:
         try:
             shutil.copyfile(Path(wheel.source).expanduser(), target)
@@ -380,12 +383,13 @@ def tool_request(
     python: str | None,
     directory: Path,
     uv: UvRunner,
+    timings: Timings,
     download_file: Downloader = download,
 ) -> ToolRequest:
     """Resolve the version or fetch the wheel (into the directory)"""
     normalized_extras = normalize_extras(extras)
     if spec.wheel is not None:
-        wheel = fetch_wheel(spec.wheel, directory, download_file)
+        wheel = fetch_wheel(spec.wheel, directory, timings, download_file)
         digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
         if spec.wheel.sha256 is not None and digest != spec.wheel.sha256:
             raise ToolError(
@@ -808,6 +812,7 @@ def run_tool(
             python,
             Path(directory),
             UvTool(runner, timings),
+            timings,
             services.download,
         )
         venv = (

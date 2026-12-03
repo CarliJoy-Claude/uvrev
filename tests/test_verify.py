@@ -9,6 +9,7 @@ from packaging.utils import NormalizedName
 
 from uvrev import operations
 from uvrev.cli import cli
+from uvrev.commands import TimingLog
 from uvrev.protection import unprotect
 from uvrev.reporting import Services
 from uvrev.settings import load_settings
@@ -57,8 +58,9 @@ def add_library_via_link(project: UVRevProject) -> Path:
 
 
 class TestFindProblems:
-    def test_fine(self, synced_project: UVRevProject) -> None:
+    def test_fine(self, synced_project: UVRevProject, timings: TimingLog) -> None:
         assert find_problems(synced_project) == ()
+        assert "check_files()" in [name for name, _ in timings.entries()]
 
     def test_modified(self, synced_project: UVRevProject) -> None:
         unprotect(synced_project)

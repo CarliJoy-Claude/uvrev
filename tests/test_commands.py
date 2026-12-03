@@ -4,7 +4,7 @@ from typing import Protocol
 import pytest
 
 from uvrev import commands
-from uvrev.commands import uv, uv_environ
+from uvrev.commands import TimingLog, step, uv, uv_environ
 from uvrev.exceptions import SubprocessFailure
 from uvrev.settings import Settings
 from uvrev.types import UVRevProject
@@ -55,3 +55,40 @@ class TestUV:
         output = uv("--version", project=project, capture_output=True)
 
         assert output.startswith("uv ")
+
+
+class TestTimings:
+    def test_failure_is_recorded(self) -> None:
+        log = TimingLog()
+
+        with pytest.raises(RuntimeError), log.timed("broken()", show=False):
+            raise RuntimeError
+
+        assert [name for name, _ in log.entries()] == ["broken()"]
+
+    def test_command(
+        self,
+        project: UVRevProject,
+        timings: TimingLog,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """A command is recorded by its command line and shows its time"""
+        project.project_path.mkdir(parents=True)
+
+        uv("--version", project=project, capture_output=True)
+
+        ((name, seconds),) = timings.entries()
+        assert name == "$ uv --version"
+        assert seconds >= 0
+        assert "⮩ Executed in" in capsys.readouterr().err
+
+    def test_step(self, capsys: pytest.CaptureFixture[str]) -> None:
+        """A step is shown before it runs and timed like a command"""
+        log = TimingLog()
+
+        with step(log, "check_files()"):
+            pass
+
+        assert [name for name, _ in log.entries()] == ["check_files()"]
+        err = capsys.readouterr().err
+        assert err.index("check_files()") < err.index("⮩ Executed in")

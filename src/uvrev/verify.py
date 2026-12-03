@@ -22,7 +22,7 @@ from typing import Literal
 from packaging.utils import NormalizedName, canonicalize_name
 
 from . import constants
-from .commands import execute, uv
+from .commands import execute, step, uv
 from .exceptions import SubprocessFailure
 from .io import read_pyproject
 from .marker import remove_marker, touch, wait_for_clock
@@ -197,8 +197,8 @@ def is_untracked(
     return source is None or not source.exists()
 
 
-def _check_records(project: UVRevProject) -> Iterator[Problem]:
-    """Compare the files of all installed packages with their RECORD"""
+def check_files(project: UVRevProject) -> Iterator[Problem]:
+    """Compare the files of the venv with the RECORD of the installed packages"""
     records = installed_records(project)
     for package, entry in records:
         path = entry.path
@@ -247,7 +247,8 @@ type Verifier = Callable[[UVRevProject, bool], VerifyResult]
 
 def find_problems(project: UVRevProject) -> tuple[Problem, ...]:
     """Find all deviations of the venv from the installed packages and uv.lock"""
-    problems = list(_check_records(project))
+    with step(project.timings, "check_files()"):
+        problems = list(check_files(project))
     if not _is_synced(project):
         problems.append(Problem("not_synced", project.lock_path))
     return tuple(problems)
