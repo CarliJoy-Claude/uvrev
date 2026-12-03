@@ -1,4 +1,5 @@
 import json
+import os
 import platform
 import sys
 from importlib.metadata import version
@@ -333,7 +334,13 @@ class TestEnvironments:
         assert any(f"python_version == '{pinned}' and" in m for m in markers)
         assert all(
             f"sys_platform == '{sys.platform}'" in m
+            and f"os_name == '{os.name}'" in m
+            and f"platform_system == '{platform.system()}'" in m
             and f"platform_machine == '{platform.machine()}'" in m
+            and f"implementation_name == '{sys.implementation.name}'" in m
+            and f"platform_python_implementation == "
+            f"'{platform.python_implementation()}'"
+            in m
             for m in markers
         )
 

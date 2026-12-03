@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- `tool.uv.environments` also restricts the resolution to the current `os_name`, `platform_system`,
+  `implementation_name` and `platform_python_implementation`. Existing environments get the new markers
+  with their next change (`add`, `remove`, `upgrade`, `upgrade-python`).
+  See the [README](README.md#supported-environments).
+
 ## [0.7.1] (2026-11-19)
 
 ### Changed

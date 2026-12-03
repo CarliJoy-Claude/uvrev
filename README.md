@@ -466,12 +466,16 @@ by setting [`tool.uv.environments`](https://docs.astral.sh/uv/concepts/resolutio
 ```toml
 [tool.uv]
 environments = [
-    "python_version == '3.12' and sys_platform == 'linux' and platform_machine == 'x86_64'",
-    "python_version == '3.14' and sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "python_version == '3.12' and sys_platform == 'linux' and os_name == 'posix' and platform_system == 'Linux' and platform_machine == 'x86_64' and implementation_name == 'cpython' and platform_python_implementation == 'CPython'",
+    "python_version == '3.14' and sys_platform == 'linux' and os_name == 'posix' and platform_system == 'Linux' and platform_machine == 'x86_64' and implementation_name == 'cpython' and platform_python_implementation == 'CPython'",
 ]
 ```
 
-- `sys_platform` and `platform_machine` are taken from the Python interpreter running uvrev.
+- `sys_platform`, `os_name`, `platform_system`, `platform_machine`, `implementation_name` and
+  `platform_python_implementation` are taken from the Python interpreter running uvrev.
+  So an environment must use the same Python implementation as uvrev (e.g. CPython), otherwise uv fails.
+- All markers of an entry are combined with `and`: separate entries would allow every platform
+  that matches only one of them.
 - The Python versions are taken from the setting `python_versions_supported`
   (environment variable `UVREV_PYTHON_VERSIONS_SUPPORTED`, see [Settings](#settings)).
   If it is not set, the Python versions installed for uv are used (`uv python list --only-installed`).
