@@ -16,6 +16,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `uvrev verify` and the repair after `uvrev unprotect` took the files of packages installed to `lib64`
   (e.g. `blosc`), a link to `lib`, for missing and their real files in `lib` for untracked.
   `uvrev verify --fix` deleted these files. The paths in `RECORD` are resolved now.
+- `uvrev verify` and the repair after `uvrev unprotect` are much faster: the metadata of a package was parsed
+  again for every file in its `RECORD` (5.9 s → 1.0 s for an environment with numpy, pandas, scipy and matplotlib).
 
 ## [0.7.2] (2026-12-03)
 

@@ -164,11 +164,16 @@ def venv_files(project: UVRevProject) -> Iterator[Path]:
 def installed_records(
     project: UVRevProject,
 ) -> tuple[tuple[NormalizedName, RecordEntry], ...]:
-    """The RECORD entries of all installed packages, each with its package"""
+    """The RECORD entries of all installed packages, each with its package
+
+    The name is read once per package: ``Distribution.metadata`` parses the
+    whole ``METADATA`` file on every access.
+    """
     site_packages = [str(path) for path in project.site_packages]
     return tuple(
-        (canonicalize_name(dist.metadata["Name"]), entry)
+        (package, entry)
         for dist in distributions(path=site_packages)
+        for package in (canonicalize_name(dist.metadata["Name"]),)
         for entry in read_record(dist)
     )
 
