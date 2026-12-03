@@ -428,6 +428,11 @@ The exact version of the interpreter (e.g. `3.12.3`) is recorded in `.python-ver
 The interpreter can change without uvrev, e.g. by a patch update of a uv managed Python.
 Such a change is recorded with the next revision.
 
+**Note:** Only the Python implementation running uvrev is supported for the virtual environments:
+if uvrev runs on CPython, every environment must use CPython as well (and PyPy only with a uvrev running on PyPy).
+The packages are resolved for this implementation only (see [Supported Environments](#supported-environments)),
+so uv fails for an interpreter of another implementation.
+
 Three commands change the pinned request, all in the same way:
 
 ```bash
@@ -442,7 +447,7 @@ They first pin the request with `uv python pin`, then run their uv command (`uv 
 `uv add`), which recreates the virtual environment if needed. Everything is one revision.
 
 - The request is everything `uv python pin` accepts: a version (`3.14`, `3.14.1`), a range (`'>=3.13,<3.15'`),
-  an implementation (`cpython-3.14`, `pypy@3.11`) or the path of an interpreter (`/usr/bin/python3.14`).
+  an implementation (`cpython-3.14`, `pypy@3.11`: only the implementation running uvrev, see the note above) or the path of an interpreter (`/usr/bin/python3.14`).
 - A path can also be the folder of an installation that contains `bin/python` (e.g. another venv).
 - A relative path (`./bin/python`) refers to your working directory and is pinned as absolute path.
   A path is pinned as given (symlinks are kept), so the environment only works where that interpreter exists.
@@ -473,7 +478,8 @@ environments = [
 
 - `sys_platform`, `os_name`, `platform_system`, `platform_machine`, `implementation_name` and
   `platform_python_implementation` are taken from the Python interpreter running uvrev.
-  So an environment must use the same Python implementation as uvrev (e.g. CPython), otherwise uv fails.
+  So an environment must use the same Python implementation as uvrev (e.g. CPython), otherwise uv fails
+  (see the note in [Python Version](#python-version)).
 - All markers of an entry are combined with `and`: separate entries would allow every platform
   that matches only one of them.
 - The Python versions are taken from the setting `python_versions_supported`
