@@ -28,41 +28,6 @@ def create_fake_env(path: Path) -> None:
     (path / constants.PYPROJECT_FILE).write_text("[tool.uv]\npackage = false\n")
 
 
-@pytest.fixture(scope="module")
-def shared_basedir_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """
-    A shared base directory for integration tests that depend on each others state
-
-    USE **ONLY** FOR INTEGRATION TESTS
-
-    Normally tests should be independent of other tests
-    """
-    return tmp_path_factory.mktemp("shared_basedir")
-
-
-@pytest.fixture
-def shared_basedir(
-    shared_basedir_folder: Path, monkeypatch: pytest.MonkeyPatch
-) -> Path:
-    """
-    A shared base directory for integration tests that depend on each others state
-
-    USE **ONLY** FOR INTEGRATION TESTS
-
-    Normally tests should be independent of other tests
-    """
-    monkeypatch.setenv("UVREV_BASE", str(shared_basedir_folder))
-    return shared_basedir_folder
-
-
-@pytest.fixture
-def shared_project(shared_basedir: Path) -> UVRevProject:
-    """
-    Shared project for integration tests
-    """
-    return UVRevProject(shared_basedir / constants.DEFAULT_ENV, Settings())
-
-
 def parse_report(result: Result) -> dict[str, Any]:
     """Parse the JSON report, ensuring nothing else was written to stdout"""
     report: dict[str, Any] = json.loads(result.stdout)
@@ -158,66 +123,72 @@ class TestEnvCreate:
         assert "foobar" in result.output
         assert "already exists" in result.output
 
-    @pytest.mark.parametrize(
-        ("cmd", "folder"),
-        [
-            pytest.param(
-                ["env", "create"],
-                constants.DEFAULT_ENV,
-                marks=pytest.mark.dependency(name="0-create-default"),
-            ),
-            pytest.param(
-                ["env", "create", "foobar"],
-                "foobar",
-                marks=pytest.mark.dependency(name="0-create-foobar"),
-            ),
-        ],
-    )
-    def test_env_create(
-        self, invoke: Invoker, cmd: list[str], folder: str, shared_basedir: Path
+    def test_create_list_path(
+        self,
+        invoke: Invoker,
+        project: UVRevProject,
+        fake_basedir: Path,
+        subtests: pytest.Subtests,
     ) -> None:
-        result = invoke(*cmd)
-        assert result.exit_code == 0
-        target = shared_basedir / folder
-        proj = UVRevProject(target, Settings())
-        assert proj.exists()
+        """Created environments are listed, the default one is the path"""
+        for cmd, folder in (
+            (["env", "create"], constants.DEFAULT_ENV),
+            (["env", "create", "foobar"], "foobar"),
+        ):
+            with subtests.test(" ".join(cmd)):
+                result = invoke(*cmd)
+                target = fake_basedir / folder
+                assert result.exit_code == 0
+                proj = UVRevProject(target, Settings())
+                assert proj.exists()
 
-        # Output tells the user what where exactly thing were created
-        assert f"created at {target}" in result.output
+                # Output tells the user what where exactly thing were created
+                assert f"created at {target}" in result.output
 
-        # pyproject.toml has been modified
-        pyproj: Any = read_pyproject(proj)
-        assert pyproj["project"]["version"] == "0"
-        assert pyproj["tool"]["uv"]["package"] is False
+                # pyproject.toml has been modified
+                pyproj: Any = read_pyproject(proj)
+                assert pyproj["project"]["version"] == "0"
+                assert pyproj["tool"]["uv"]["package"] is False
 
-        # correct name has been used, otherwise there could be collision with pkgs on pypi
-        assert pyproj["project"]["name"] == f"uvrev-venv-{folder}"
+                # correct name has been used, otherwise there could be collision with pkgs on pypi
+                assert pyproj["project"]["name"] == f"uvrev-venv-{folder}"
 
-        # There is only one commit which is tagged
-        commits = git(
-            "log", "--all", "--format=%s", project=proj, capture_output=True
-        ).splitlines(keepends=False)
-        tags = git(
-            "log", "--tags", "--format=%s", project=proj, capture_output=True
-        ).splitlines(keepends=False)
-        assert commits == tags == [constants.INITIAL_COMMIT_MSG]
+                # There is only one commit which is tagged
+                commits = git(
+                    "log", "--all", "--format=%s", project=proj, capture_output=True
+                ).splitlines(keepends=False)
+                tags = git(
+                    "log", "--tags", "--format=%s", project=proj, capture_output=True
+                ).splitlines(keepends=False)
+                assert commits == tags == [constants.INITIAL_COMMIT_MSG]
 
-        # folder contains all wanted files but no more
-        accepted_files = {
-            "pyproject.toml",
-            "uv.lock",
-            ".gitignore",
-            ".python-version",
-            ".python-version.lock",
-            constants.CREATED_MARKER_FILE,
-            ".git",
-            ".venv",
-        }
-        created_files = {f.name for f in target.iterdir()}
-        assert created_files == accepted_files
+                # folder contains all wanted files but no more
+                accepted_files = {
+                    "pyproject.toml",
+                    "uv.lock",
+                    ".gitignore",
+                    ".python-version",
+                    ".python-version.lock",
+                    constants.CREATED_MARKER_FILE,
+                    ".git",
+                    ".venv",
+                }
+                created_files = {f.name for f in target.iterdir()}
+                assert created_files == accepted_files
 
-        # the venv is protected
-        assert writable_paths(proj.venv_path) == ()
+                # the venv is protected
+                assert writable_paths(proj.venv_path) == ()
+
+        with subtests.test("env list"):
+            result = invoke("env", "list")
+            assert result.exit_code == 0
+            assert constants.DEFAULT_ENV in result.output
+            assert "foobar" in result.output
+
+        with subtests.test("path"):
+            result = invoke("path")
+            assert result.exit_code == 0
+            assert str(project.project_path) in result.output
 
 
 class TestEnvCreateIdempotent:
@@ -416,21 +387,6 @@ class TestEnvList:
         assert "bar" in result.output
         assert "bar_blub" in result.output
 
-    @pytest.mark.dependency(
-        name="env-list", depends=["0-create-default", "0-create-foobar"]
-    )
-    def test_env_list_integration(self, invoke: Invoker, shared_basedir: Path) -> None:
-        """
-        The env created by `uvrev env create` are actually listed
-        """
-
-        assert shared_basedir.exists()
-
-        result = invoke("env", "list")
-        assert result.exit_code == 0
-        assert constants.DEFAULT_ENV in result.output
-        assert "foobar" in result.output
-
 
 class TestPath:
     """uvrev path"""
@@ -441,16 +397,6 @@ class TestPath:
         create_fake_env(target)
 
         result = invoke("path", "-e", "foo")
-
-        assert result.exit_code == 0
-        assert str(target) in result.output
-
-    @pytest.mark.dependency(name="show-path", depends=["0-create-default"])
-    def test_created_by_subcommand(self, invoke: Invoker, shared_basedir: Path) -> None:
-        """Also the path of the env created with uvenv create shall be returned"""
-        target = shared_basedir / constants.DEFAULT_ENV
-
-        result = invoke("path")
 
         assert result.exit_code == 0
         assert str(target) in result.output
@@ -765,142 +711,161 @@ class TestAddUpgradeAll:
         assert report["revision"] == report["previous_revision"] == 1
 
 
+def step_add(invoke: Invoker, project: UVRevProject) -> None:
+    """uvrev add creates revision 1 with both packages"""
+    result = invoke("add", "cowsay", "sampleproject")
+    assert result.exit_code == 0
+    assert "Created revision 1" in result.output
+
+    installed = parse_uv_lock_packages(project.lock_path.read_text())
+    assert "cowsay" in installed
+    assert "sampleproject" in installed
+
+
+def step_add_again(invoke: Invoker, project: UVRevProject) -> None:
+    """Adding again does not change the revision"""
+    result = invoke("add", "cowsay", "sampleproject", "--json")
+    assert result.exit_code == 0
+    assert "Created revision" not in result.output
+
+    report = parse_report(result)
+    assert report["command"] == "add"
+    assert report["arguments"] == ["cowsay", "sampleproject"]
+    assert report["revision"] == report["previous_revision"] == 1
+    assert report["all_changed_packages"] == []
+    assert report["all_changed_dependencies"] == []
+
+    installed = parse_uv_lock_packages(project.lock_path.read_text())
+    assert "cowsay" in installed
+    assert "sampleproject" in installed
+
+
+def step_list(invoke: Invoker, project: UVRevProject) -> None:
+    """uvrev list shows the added packages"""
+    result = invoke("list")
+    assert result.exit_code == 0
+    assert "cowsay" in result.output
+    assert "sampleproject" in result.output
+
+
+def step_run(invoke: Invoker, project: UVRevProject) -> None:
+    """uvrev run checks the venv and runs the tool without syncing it"""
+    result = invoke("run", "cowsay", "-t", "This is actually working")
+    assert result.exit_code == 0
+    assert "uv sync --locked --check" in result.output
+    assert "uv run --no-sync cowsay" in result.output
+    assert "This is actually working" in result.output
+
+
+def step_remove(invoke: Invoker, project: UVRevProject) -> None:
+    """uvrev remove creates revision 2 without sampleproject"""
+    result = invoke("remove", "sampleproject")
+    assert result.exit_code == 0
+    assert "Removed sampleproject" in result.output
+    assert "Created revision 2" in result.output
+
+    installed = parse_uv_lock_packages(project.lock_path.read_text())
+
+    # still installed
+    assert "cowsay" in installed
+    # removed
+    assert "sampleproject" not in installed
+
+
+def step_remove_failing(invoke: Invoker, project: UVRevProject) -> None:
+    """Removing a package that is no dependency fails without a revision"""
+    result = invoke("remove", "not-installed", "--json")
+    assert result.exit_code == 1
+
+    report = parse_report(result)
+    assert report["status"] == "error"
+    assert report["command"] == "remove"
+    assert report["revision"] == report["previous_revision"] == 2
+    assert "uv remove not-installed" in report["error_message"]
+    assert report["changes"] == NO_CHANGES
+
+
+def step_restore(invoke: Invoker, project: UVRevProject) -> None:
+    """uvrev restore 1 creates revision 3 with both packages again"""
+    result = invoke("restore", "1")
+    assert result.exit_code == 0
+    assert "Restored to revision 1" in result.output
+
+    installed = parse_uv_lock_packages(project.lock_path.read_text())
+    # now both again install
+    assert "cowsay" in installed
+    assert "sampleproject" in installed
+
+
+def step_restore_failing(invoke: Invoker, project: UVRevProject) -> None:
+    """Restoring a revision that does not exist fails"""
+    result = invoke("restore", "10")
+    assert result.exit_code == 1
+    assert "Revision 10 does not exist" in result.output
+
+
+def step_restore_failing_json(invoke: Invoker, project: UVRevProject) -> None:
+    """Restoring a revision that does not exist is reported in JSON"""
+    result = invoke("restore", "10", "--json")
+    assert result.exit_code == 1
+
+    report = parse_report(result)
+    assert report["status"] == "error"
+    assert report["arguments"] == ["10"]
+    assert report["revision"] == 3
+    assert report["error_message"] == "Revision 10 does not exist"
+
+
+def step_history(invoke: Invoker, project: UVRevProject) -> None:
+    """uvrev history shows the revisions"""
+    result = invoke("history")
+    assert result.exit_code == 0
+
+
+def step_add_transitive_json(invoke: Invoker, project: UVRevProject) -> None:
+    """Adding an already locked transitive package only changes the dependencies"""
+    result = invoke("add", "peppercorn", "--json")
+    assert result.exit_code == 0
+
+    report = parse_report(result)
+    assert report["previous_revision"] == 3
+    assert report["revision"] == 4
+    assert report["dependency_changes"] == {
+        "added": ["peppercorn"],
+        "updated": [],
+        "downgraded": [],
+        "removed": [],
+    }
+    assert report["versions"]["dependencies"] == {
+        "peppercorn": {"old": None, "new": ""}
+    }
+    assert report["all_changed_packages"] == []
+
+
 class TestCliIntegration:
-    """
-    Integrations of adding/deleting and restoring packages
-    """
+    """Integrations of adding/deleting and restoring packages"""
 
-    @pytest.mark.dependency(name="1-add", depends=["0-create-default"])
-    def test_add(self, invoke: Invoker, shared_project: UVRevProject) -> None:
-        result = invoke("add", "cowsay", "sampleproject")
-        assert result.exit_code == 0
-        assert "Created revision 1" in result.output
-
-        installed = parse_uv_lock_packages(shared_project.lock_path.read_text())
-        assert "cowsay" in installed
-        assert "sampleproject" in installed
-
-    @pytest.mark.dependency(name="1-add", depends=["1-add"])
-    def test_add_again(self, invoke: Invoker, shared_project: UVRevProject) -> None:
-        """adding again does not change the revision"""
-        result = invoke("add", "cowsay", "sampleproject", "--json")
-        assert result.exit_code == 0
-        assert "Created revision" not in result.output
-
-        report = parse_report(result)
-        assert report["command"] == "add"
-        assert report["arguments"] == ["cowsay", "sampleproject"]
-        assert report["revision"] == report["previous_revision"] == 1
-        assert report["all_changed_packages"] == []
-        assert report["all_changed_dependencies"] == []
-
-        installed = parse_uv_lock_packages(shared_project.lock_path.read_text())
-        assert "cowsay" in installed
-        assert "sampleproject" in installed
-
-    @pytest.mark.dependency(name="2-list", depends=["1-add"])
-    def test_list(self, invoke: Invoker, shared_project: UVRevProject) -> None:
-        result = invoke("list")
-        assert result.exit_code == 0
-        assert "cowsay" in result.output
-        assert "sampleproject" in result.output
-
-    @pytest.mark.dependency(name="2-run", depends=["1-add"])
-    def test_run(self, invoke: Invoker, shared_project: UVRevProject) -> None:
-        result = invoke("run", "cowsay", "-t", "This is actually working")
-        assert result.exit_code == 0
-        assert "uv sync --locked --check" in result.output
-        assert "uv run --no-sync cowsay" in result.output
-        assert "This is actually working" in result.output
-
-    @pytest.mark.dependency(name="2-remove", depends=["1-add"])
-    def test_remove(self, invoke: Invoker, shared_project: UVRevProject) -> None:
-        result = invoke("remove", "sampleproject")
-        assert result.exit_code == 0
-        assert "Removed sampleproject" in result.output
-        assert "Created revision 2" in result.output
-
-        installed = parse_uv_lock_packages(shared_project.lock_path.read_text())
-
-        # still installed
-        assert "cowsay" in installed
-        # removed
-        assert "sampleproject" not in installed
-
-    @pytest.mark.dependency(name="2-remove-fail", depends=["2-remove"])
-    def test_remove_failing(
-        self, invoke: Invoker, shared_project: UVRevProject
+    def test_revision_flow(
+        self, invoke: Invoker, project: UVRevProject, subtests: pytest.Subtests
     ) -> None:
-        result = invoke("remove", "not-installed", "--json")
-        assert result.exit_code == 1
-
-        report = parse_report(result)
-        assert report["status"] == "error"
-        assert report["command"] == "remove"
-        assert report["revision"] == report["previous_revision"] == 2
-        assert "uv remove not-installed" in report["error_message"]
-        assert report["changes"] == NO_CHANGES
-
-    @pytest.mark.dependency(name="3-restore", depends=["2-remove"])
-    def test_restore(self, invoke: Invoker, shared_project: UVRevProject) -> None:
-        result = invoke("restore", "1")
-        assert result.exit_code == 0
-        assert "Restored to revision 1" in result.output
-
-        installed = parse_uv_lock_packages(shared_project.lock_path.read_text())
-        # now both again install
-        assert "cowsay" in installed
-        assert "sampleproject" in installed
-
-    @pytest.mark.dependency(name="3-restore-fail", depends=["2-remove"])
-    def test_restore_failing(
-        self, invoke: Invoker, shared_project: UVRevProject
-    ) -> None:
-        result = invoke("restore", "10")
-        assert result.exit_code == 1
-        assert "Revision 10 does not exist" in result.output
-
-    @pytest.mark.dependency(name="3-restore-fail", depends=["3-restore"])
-    def test_restore_failing_json(
-        self, invoke: Invoker, shared_project: UVRevProject
-    ) -> None:
-        result = invoke("restore", "10", "--json")
-        assert result.exit_code == 1
-
-        report = parse_report(result)
-        assert report["status"] == "error"
-        assert report["arguments"] == ["10"]
-        assert report["revision"] == 3
-        assert report["error_message"] == "Revision 10 does not exist"
-
-    @pytest.mark.dependency(name="4-history", depends=["3-restore"])
-    def test_history(self, invoke: Invoker, shared_project: UVRevProject) -> None:
-        result = invoke("history")
-        assert result.exit_code == 0
-
-    @pytest.mark.dependency(name="5-add-transitive", depends=["3-restore"])
-    def test_add_transitive_json(
-        self, invoke: Invoker, shared_project: UVRevProject
-    ) -> None:
-        """
-        Adding an already locked transitive package only changes the dependencies
-        """
-        result = invoke("add", "peppercorn", "--json")
-        assert result.exit_code == 0
-
-        report = parse_report(result)
-        assert report["previous_revision"] == 3
-        assert report["revision"] == 4
-        assert report["dependency_changes"] == {
-            "added": ["peppercorn"],
-            "updated": [],
-            "downgraded": [],
-            "removed": [],
-        }
-        assert report["versions"]["dependencies"] == {
-            "peppercorn": {"old": None, "new": ""}
-        }
-        assert report["all_changed_packages"] == []
+        """Each step works on the revisions of the steps before"""
+        assert invoke("env", "create").exit_code == 0
+        steps = (
+            (step_add, "add"),
+            (step_add_again, "add again"),
+            (step_list, "list"),
+            (step_run, "run"),
+            (step_remove, "remove"),
+            (step_remove_failing, "remove failing"),
+            (step_restore, "restore"),
+            (step_restore_failing, "restore failing"),
+            (step_restore_failing_json, "restore failing json"),
+            (step_history, "history"),
+            (step_add_transitive_json, "add transitive json"),
+        )
+        for step, label in steps:
+            with subtests.test(label):
+                step(invoke, project)
 
 
 class TestRemoveIgnoreMissing:
