@@ -17,7 +17,7 @@ from packaging.version import Version
 
 from uvrev import constants
 from uvrev.cli import cli
-from uvrev.commands import UvRunner, uv_tool
+from uvrev.commands import SubprocessRunner, TimingLog, UvRunner, UvTool
 from uvrev.exceptions import SubprocessFailure, ToolError
 from uvrev.settings import Settings
 from uvrev.tool import (
@@ -42,6 +42,7 @@ from uvrev.tool import (
     tool_request,
     uv_environment,
 )
+from uvrev.types import Runner
 
 SHA = "ab" * 32
 NAME = NormalizedName("my-tool")
@@ -71,6 +72,12 @@ def cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     cache = tmp_path / "cache"
     monkeypatch.setenv("UVREV_CACHE", str(cache))
     return cache
+
+
+@pytest.fixture
+def uv(runner: Runner, timings: TimingLog) -> UvTool:
+    """uv for uvrev tool, with the runner and timings of the test"""
+    return UvTool(runner, timings)
 
 
 class TestParseSpec:
@@ -207,19 +214,19 @@ class TestHash:
         assert wheel.sha256 == SHA
         assert wheel.source == "https://example.com/tool-1.0-py3-none-any.whl"
 
-    def test_verified(self, tmp_path: Path) -> None:
+    def test_verified(self, tmp_path: Path, uv: UvTool) -> None:
         source = tmp_path / "wheels" / "tool-1.0-py3-none-any.whl"
         source.parent.mkdir()
         source.write_bytes(b"wheel")
         digest = hashlib.sha256(b"wheel").hexdigest()
         spec = parse_spec(f"{source.as_uri()}#sha256={digest}")
 
-        request = tool_request(spec, (), None, tmp_path)
+        request = tool_request(spec, (), None, tmp_path, uv)
         assert request.wheel_sha256 == digest
 
         wrong = parse_spec(f"{source.as_uri()}#sha256={SHA}")
         with pytest.raises(ToolError, match=f"is {digest}, but {SHA} was expected"):
-            tool_request(wrong, (), None, tmp_path)
+            tool_request(wrong, (), None, tmp_path, uv)
 
 
 class TestDownload:
@@ -484,7 +491,12 @@ class TestEnvironment:
 
         services = ToolServices(lock=lock_held_by_parallel_run, build=fail)
         directory = ensure_environment(
-            REQUEST, refresh=False, settings=Settings(), services=services
+            REQUEST,
+            refresh=False,
+            settings=Settings(),
+            runner=SubprocessRunner(),
+            timings=TimingLog(),
+            services=services,
         )
         assert directory == tool_directory(REQUEST)
 
@@ -500,6 +512,8 @@ class TestEnvironment:
                 REQUEST,
                 refresh=False,
                 settings=Settings(),
+                runner=SubprocessRunner(),
+                timings=TimingLog(),
                 services=ToolServices(build=interrupted),
             )
         assert not tool_directory(REQUEST).exists()
@@ -530,13 +544,13 @@ class TestUv:
         with pytest.raises(SubprocessFailure, match="exit status 2"):
             sync_dependencies(tmp_path, REQUEST, {}, fake)
 
-    def test_uv_tool_capture(self) -> None:
-        output = uv_tool("--version", env=uv_environment(), capture_stdout=True)
+    def test_uv_tool_capture(self, uv: UvTool) -> None:
+        output = uv("--version", env=uv_environment(), capture_stdout=True)
         assert output.startswith("uv ")
 
-    def test_uv_tool_failure(self) -> None:
+    def test_uv_tool_failure(self, uv: UvTool) -> None:
         with pytest.raises(SubprocessFailure) as info:
-            uv_tool("not-a-command", env=uv_environment(), capture_stderr=True)
+            uv("not-a-command", env=uv_environment(), capture_stderr=True)
         assert "not-a-command" in info.value.error.stderr
 
 
@@ -544,7 +558,17 @@ class TestRunTool:
     @pytest.mark.parametrize("command", ["", "bin/tool", "..\\tool"])
     def test_invalid_command(self, command: str) -> None:
         with pytest.raises(ToolError, match="COMMAND must be the name"):
-            run_tool(command, (), "my-tool==1.0", (), None, False, Settings())
+            run_tool(
+                command,
+                (),
+                "my-tool==1.0",
+                (),
+                None,
+                False,
+                Settings(),
+                SubprocessRunner(),
+                TimingLog(),
+            )
 
     def test_cli_error(self) -> None:
         result = CliRunner().invoke(cli, args=("tool", "run", "./tool"))

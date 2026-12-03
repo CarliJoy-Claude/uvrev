@@ -16,7 +16,12 @@ from platformdirs import user_data_path
 
 from . import constants
 from .parser import absolute_python_request
-from .reporting import get_settings, get_settings_or_defaults
+from .reporting import (
+    get_runner_or_default,
+    get_services,
+    get_settings_or_defaults,
+    get_timings,
+)
 from .terminal import warning
 from .types import UVRevProject
 
@@ -47,8 +52,12 @@ def warn_if_incomplete(project: UVRevProject) -> None:
 
 def named_project(ctx: click.Context | None, name: str | None) -> UVRevProject:
     """The environment with the given name (default: ``base``), existing or not"""
+    services = get_services(ctx)
     return UVRevProject(
-        get_base_dir() / (name or constants.DEFAULT_ENV), get_settings(ctx)
+        get_base_dir() / (name or constants.DEFAULT_ENV),
+        services.settings,
+        services.runner,
+        services.timings,
     )
 
 
@@ -56,9 +65,11 @@ def find_project(
     ctx: click.Context | None, param: click.Parameter | None, value: str | None
 ) -> UVRevProject:
     """Find the environment for --env (see README, Environment Selection)"""
-    settings = get_settings(ctx)
+    services = get_services(ctx)
     if value is None and (venv := os.getenv("VIRTUAL_ENV")) and venv != sys.prefix:
-        proj = UVRevProject(Path(venv).parent, settings)
+        proj = UVRevProject(
+            Path(venv).parent, services.settings, services.runner, services.timings
+        )
         if proj.exists():
             warn_if_incomplete(proj)
             return proj
@@ -67,7 +78,9 @@ def find_project(
         )
 
     name = value or constants.DEFAULT_ENV
-    proj = UVRevProject(get_base_dir() / name, settings)
+    proj = UVRevProject(
+        get_base_dir() / name, services.settings, services.runner, services.timings
+    )
 
     if not proj.exists():
         raise click.BadParameter(
@@ -92,7 +105,10 @@ def env_option_callback(
         ctx.meta[constants.DEFERRED_ERROR] = e
         # a placeholder: the command is not executed, only its failure reported
         return UVRevProject(
-            Path(value or constants.DEFAULT_ENV), get_settings_or_defaults(ctx)
+            Path(value or constants.DEFAULT_ENV),
+            get_settings_or_defaults(ctx),
+            get_runner_or_default(ctx),
+            get_timings(ctx),
         )
 
 

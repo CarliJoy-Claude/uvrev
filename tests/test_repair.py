@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from conftest import Invoker, writable_paths
 
-from uvrev.commands import git
+from uvrev.commands import TimingLog, git
 from uvrev.exceptions import SubprocessFailure
 from uvrev.marker import Marker, read_marker, write_marker
 from uvrev.protection import protect, unprotect, writable_venv
@@ -21,7 +21,7 @@ from uvrev.repair import (
     repair,
 )
 from uvrev.settings import Settings
-from uvrev.types import UVRevProject
+from uvrev.types import Runner, UVRevProject
 from uvrev.verify import Problem, find_problems, verify
 
 SAMPLE = "sampleproject"
@@ -117,10 +117,15 @@ class TestUnprotect:
         finally:
             signal.signal(signal.SIGINT, previous)
 
-    def test_chmod_fails(self, synced_project: UVRevProject) -> None:
+    def test_chmod_fails(
+        self, synced_project: UVRevProject, runner: Runner, timings: TimingLog
+    ) -> None:
         """If the venv can not be made writable, the state stays undefined"""
         broken = UVRevProject(
-            synced_project.project_path, Settings(unprotect_mode="bogus")
+            synced_project.project_path,
+            Settings(unprotect_mode="bogus"),
+            runner,
+            timings,
         )
 
         with pytest.raises(Exception, match="chmod"):

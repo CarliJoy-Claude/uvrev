@@ -53,9 +53,11 @@ from .reporting import (
     UvrevGroup,
     change_error_report,
     echo_problems,
+    get_runner_or_default,
     get_services,
     get_settings,
     get_settings_or_defaults,
+    get_timings,
     not_fixed,
     report_header,
     report_outcome,
@@ -90,6 +92,8 @@ def env_create_report(
     project = UVRevProject(
         get_base_dir() / (ctx.params.get("name") or constants.DEFAULT_ENV),
         get_settings_or_defaults(ctx),
+        get_runner_or_default(ctx),
+        get_timings(ctx),
     )
     version = get_python_version(project)
     return EnvCreateReport(
@@ -151,7 +155,7 @@ def env_create(
     project = named_project(ctx, name)
     created = not project.created_successfully()
     if created:
-        create_env(get_base_dir(), project_name, project.settings, python, force)
+        create_env(project, python, force)
         success(f"Project '{project_name}' created at {project.project_path}")
     else:
         success(f"Project '{project_name}' already exists at {project.project_path}")
@@ -730,6 +734,7 @@ def tool_run(
         uvrev tool run --from mytool==1.2 --extra fast mytool-cli -v
         uvrev tool run --from ./dist/mytool-1.2-py3-none-any.whl mytool
     """
+    services = get_services(click.get_current_context())
     exit_code = run_tool(
         command,
         args,
@@ -737,7 +742,9 @@ def tool_run(
         extras,
         python,
         refresh,
-        get_settings(click.get_current_context()),
-        get_services(click.get_current_context()).tool,
+        services.settings,
+        services.runner,
+        services.timings,
+        services.tool,
     )
     sys.exit(exit_code)

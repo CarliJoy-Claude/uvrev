@@ -29,43 +29,33 @@ from .parser import (
     parse_uv_environments,
 )
 from .protection import unprotect, writable_venv
-from .settings import Settings
 from .types import UVRevProject
 
 
 def create_env(
-    base_dir: Path,
-    name: str,
-    settings: Settings,
-    python: str | None = None,
-    force: bool = False,
-) -> UVRevProject:
+    project: UVRevProject, python: str | None = None, force: bool = False
+) -> None:
     """Create a new UV project with revision tracking.
 
     Creating an environment that was created successfully before does nothing,
     the Python version is not checked in this case.
 
     Args:
-        base_dir: Base directory to create project in.
-        name: Name of the project.
-        settings: Settings of uvrev.
+        project: The environment to create, its folder name is its name.
         python: Python request (a version, range, implementation or the path
             of an interpreter), None to let uv choose its default.
             uv pins it in ``.python-version``.
         force: Delete the folder of the environment first, if it was not
             created successfully (no ``.uvrev_created_successfully``).
 
-    Returns:
-        Created UVRevProject instance.
-
     Raises:
         EnvironmentExistsError: If the folder exists but the environment was not
             created successfully and ``force`` is not given.
     """
-    target = base_dir.joinpath(name)
-    project = UVRevProject(target, settings)
+    target = project.project_path
+    name = target.name
     if project.created_successfully():
-        return project
+        return
     if target.exists():
         if not force:
             raise EnvironmentExistsError(
@@ -123,7 +113,6 @@ def create_env(
     )
 
     mark_created(project)
-    return project
 
 
 def use_default_branch(project: UVRevProject) -> None:

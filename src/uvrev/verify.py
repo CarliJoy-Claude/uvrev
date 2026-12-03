@@ -13,7 +13,6 @@ import base64
 import csv
 import hashlib
 import os
-import subprocess
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from importlib.metadata import Distribution, distributions
@@ -23,7 +22,7 @@ from typing import Literal
 from packaging.utils import NormalizedName, canonicalize_name
 
 from . import constants
-from .commands import show_cmd, uv
+from .commands import execute, uv
 from .exceptions import SubprocessFailure
 from .io import read_pyproject
 from .marker import remove_marker, touch, wait_for_clock
@@ -113,8 +112,9 @@ def read_record(dist: Distribution) -> tuple[RecordEntry, ...]:
 def is_venv_file(project: UVRevProject, path: Path) -> bool:
     """True for the files a venv consists of itself (see ``constants.VENV_ROOT_FILES``).
 
+    >>> from uvrev.commands import SubprocessRunner, TimingLog
     >>> from uvrev.settings import Settings
-    >>> project = UVRevProject(Path("/env"), Settings())
+    >>> project = UVRevProject(Path("/env"), Settings(), SubprocessRunner(), TimingLog())
     >>> is_venv_file(project, Path("/env/.venv/pyvenv.cfg"))
     True
     >>> is_venv_file(project, Path("/env/.venv/bin/python3.14"))
@@ -272,10 +272,9 @@ def sync_bytecode(project: UVRevProject) -> tuple[Path, ...]:
     python = project.interpreter
     if project.settings.compile_bytecode and python is not None:
         cmd = (str(python), "-m", "compileall", "-q", *map(str, project.site_packages))
-        show_cmd(cmd)
         # files that can not be compiled (e.g. templates, code for another
         # Python version) are reported by compileall, but are no failure
-        subprocess.run(cmd, stdout=constants.STDERR_FD, check=False)
+        execute(cmd, project.runner, project.timings, check=False)
     return tuple(removed)
 
 

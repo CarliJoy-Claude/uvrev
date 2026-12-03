@@ -16,13 +16,15 @@ from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 
 from . import constants
-from .commands import run_cmd
+from .commands import execute
 from .exceptions import ChmodNotFoundError
 from .settings import Settings
-from .types import UVRevProject
+from .types import Runner, Timings, UVRevProject
 
 
-def chmod(venv: Path, mode: str, command: str) -> None:
+def chmod(
+    venv: Path, mode: str, command: str, runner: Runner, timings: Timings
+) -> None:
     """Run `<command> -R <mode> <venv>` (nothing happens if the venv does not exist).
 
     chmod does not follow symlinks found while traversing, so e.g. the python
@@ -35,7 +37,7 @@ def chmod(venv: Path, mode: str, command: str) -> None:
         return
     if shutil.which(command) is None:
         raise ChmodNotFoundError(command, constants.config_file())
-    run_cmd(command, "-R", mode, venv.name, cwd=venv.parent)
+    execute((command, "-R", mode, venv.name), runner, timings, cwd=venv.parent)
 
 
 def keep_writable(venv: Path) -> None:
@@ -56,23 +58,29 @@ def keep_writable(venv: Path) -> None:
             path.chmod(path.stat().st_mode | stat.S_IWUSR)
 
 
-def protect_venv(venv: Path, settings: Settings) -> None:
+def protect_venv(
+    venv: Path, settings: Settings, runner: Runner, timings: Timings
+) -> None:
     """Remove write permissions, so the venv can not be changed by accident.
 
     Only the lock file of uv and the configuration of the venv stay writable for
     the owner, see ``keep_writable``.
     """
-    chmod(venv, settings.protect_mode, settings.chmod_command)
+    chmod(venv, settings.protect_mode, settings.chmod_command, runner, timings)
     keep_writable(venv)
 
 
-def unprotect_venv(venv: Path, settings: Settings) -> None:
+def unprotect_venv(
+    venv: Path, settings: Settings, runner: Runner, timings: Timings
+) -> None:
     """Make the venv writable again"""
-    chmod(venv, settings.unprotect_mode, settings.chmod_command)
+    chmod(venv, settings.unprotect_mode, settings.chmod_command, runner, timings)
 
 
 @contextmanager
-def writable(venv: Path, settings: Settings) -> Iterator[None]:
+def writable(
+    venv: Path, settings: Settings, runner: Runner, timings: Timings
+) -> Iterator[None]:
     """Make the venv writable within the block, if protection is enabled.
 
     Afterwards the venv is always protected again, even if the block failed.
@@ -84,23 +92,25 @@ def writable(venv: Path, settings: Settings) -> Iterator[None]:
     if not settings.protect:
         yield
         return
-    unprotect_venv(venv, settings)
+    unprotect_venv(venv, settings, runner, timings)
     try:
         yield
     finally:
-        protect_venv(venv, settings)
+        protect_venv(venv, settings, runner, timings)
 
 
 def protect(project: UVRevProject) -> None:
     """Remove write permissions from the venv of the project"""
-    protect_venv(project.venv_path, project.settings)
+    protect_venv(project.venv_path, project.settings, project.runner, project.timings)
 
 
 def unprotect(project: UVRevProject) -> None:
     """Make the venv of the project writable again"""
-    unprotect_venv(project.venv_path, project.settings)
+    unprotect_venv(project.venv_path, project.settings, project.runner, project.timings)
 
 
 def writable_venv(project: UVRevProject) -> AbstractContextManager[None]:
     """Make the venv of the project writable within the block (see writable)"""
-    return writable(project.venv_path, project.settings)
+    return writable(
+        project.venv_path, project.settings, project.runner, project.timings
+    )

@@ -8,10 +8,10 @@ import pytest
 from conftest import Invoker
 
 from uvrev import constants
-from uvrev.commands import git
+from uvrev.commands import TimingLog, git
 from uvrev.environment import git_identity, use_default_branch
 from uvrev.settings import Settings
-from uvrev.types import UVRevProject
+from uvrev.types import Runner, UVRevProject
 
 
 def config(project: UVRevProject, key: str) -> str:
@@ -90,11 +90,13 @@ def test_fix(invoke: Invoker, project: UVRevProject) -> None:
     assert config(project, "commit.gpgsign") == "false"
 
 
-def test_inside_other_repository(project: UVRevProject, fake_basedir: Path) -> None:
+def test_inside_other_repository(
+    project: UVRevProject, fake_basedir: Path, runner: Runner, timings: TimingLog
+) -> None:
     """uv init creates no repository in a folder that is already in one:
     the HEAD of the other repository is not changed"""
     fake_basedir.mkdir(parents=True, exist_ok=True)
-    outer = UVRevProject(fake_basedir, Settings())
+    outer = UVRevProject(fake_basedir, Settings(), runner, timings)
     git("init", "--initial-branch=trunk", project=outer)
     project.project_path.mkdir()
 

@@ -25,11 +25,10 @@ from conftest import writable_paths
 
 from uvrev import constants
 from uvrev.cli import cli
-from uvrev.commands import uv_tool
+from uvrev.commands import SubprocessRunner, TimingLog
 from uvrev.protection import unprotect_venv
 from uvrev.reporting import Services
 from uvrev.settings import Settings, load_settings
-from uvrev.tool import ToolServices
 
 pytestmark = pytest.mark.network
 
@@ -242,28 +241,27 @@ def tool_env(find_links: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
 
 
 class UvSpy(list[tuple[str, ...]]):
-    """Records the arguments of all uv calls of uvrev tool"""
+    """A runner that records the arguments of all uv calls and runs them"""
 
     def __call__(
         self,
-        *args: str,
-        env: Mapping[str, str],
-        stdin: str | None = None,
-        capture_stdout: bool = False,
-        capture_stderr: bool = False,
-    ) -> str:
-        self.append(args)
-        return uv_tool(
-            *args,
-            env=env,
-            stdin=stdin,
-            capture_stdout=capture_stdout,
-            capture_stderr=capture_stderr,
+        cmd: tuple[str, ...],
+        *,
+        cwd: Path | None,
+        env: Mapping[str, str] | None,
+        stdin: str | None,
+        stdout: int | None,
+        stderr: int | None,
+    ) -> subprocess.CompletedProcess[str]:
+        if cmd[0] == "uv":
+            self.append(cmd[1:])
+        return SubprocessRunner()(
+            cmd, cwd=cwd, env=env, stdin=stdin, stdout=stdout, stderr=stderr
         )
 
     def run(self, *args: str) -> Result:
         """uvrev tool run, recording the uv calls"""
-        services = Services(load_settings(), tool=ToolServices(uv=self))
+        services = Services(load_settings(), runner=self)
         return CliRunner().invoke(cli, args=("tool", "run", *args), obj=services)
 
 
@@ -412,7 +410,7 @@ def test_cache_and_refresh(
     # the venv of the tool is protected like the venvs of the environments
     assert writable_paths(directory / ".venv") == ()
     # --refresh must also replace a venv someone made writable and changed
-    unprotect_venv(directory / ".venv", Settings())
+    unprotect_venv(directory / ".venv", Settings(), SubprocessRunner(), TimingLog())
     marker = directory / ".venv" / "marker"
     marker.touch()
 

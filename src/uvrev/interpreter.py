@@ -13,7 +13,7 @@ from pathlib import Path
 from packaging.version import Version
 
 from . import constants
-from .commands import uv
+from .commands import execute, uv
 from .exceptions import SubprocessFailure
 from .types import UVRevProject
 
@@ -31,20 +31,26 @@ def get_python_version(project: UVRevProject) -> Version | None:
         Version of the interpreter, None if the virtual environment does not exist.
     """
     python = project.interpreter
-    return interpreter_version(python) if python else None
+    return interpreter_version(python, project) if python else None
 
 
-def interpreter_version(python: Path) -> Version:
-    """Ask a Python interpreter for its exact version"""
-    try:
-        output = subprocess.run(
-            (str(python), "-c", constants.PRINT_PYTHON_VERSION),
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout
-    except subprocess.CalledProcessError as e:
-        raise SubprocessFailure(e) from e
+def interpreter_version(python: Path, project: UVRevProject) -> Version:
+    """Ask a Python interpreter for its exact version.
+
+    Args:
+        python: The interpreter.
+        project: Its runner and timings are used.
+
+    Raises:
+        SubprocessFailure: If the interpreter fails.
+    """
+    output = execute(
+        (str(python), "-c", constants.PRINT_PYTHON_VERSION),
+        project.runner,
+        project.timings,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    ).stdout
     return Version(output.strip())
 
 
@@ -125,4 +131,4 @@ def preview_python(project: UVRevProject, scratch: UVRevProject) -> str:
         python = uv("python", "find", project=scratch, capture_output=True).strip()
     except SubprocessFailure:
         return recorded
-    return f"{interpreter_version(Path(python))}\n"
+    return f"{interpreter_version(Path(python), scratch)}\n"

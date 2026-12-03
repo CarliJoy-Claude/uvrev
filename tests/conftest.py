@@ -11,8 +11,9 @@ from platformdirs import user_cache_path, user_data_path
 
 import uvrev.cli
 from uvrev import constants, environment, operations, revisions
+from uvrev.commands import SubprocessRunner, TimingLog
 from uvrev.settings import Settings
-from uvrev.types import UVRevProject
+from uvrev.types import Runner, UVRevProject
 
 # platformdirs folders of uvrev, isolated in tmp_path by isolate_settings
 XDG_FOLDERS = {
@@ -134,17 +135,29 @@ def settings() -> Settings:
 
 
 @pytest.fixture
-def project(project_path: Path, settings: Settings) -> UVRevProject:
-    """The project in ``project_path``, it is not created"""
-    return UVRevProject(project_path, settings)
+def timings() -> TimingLog:
+    """The times of the commands and steps of the test"""
+    return TimingLog()
 
 
 @pytest.fixture
-def sample_project(
-    project: UVRevProject, fake_basedir: Path, data_dir: Path
+def runner() -> Runner:
+    """Starts the commands: the real processes"""
+    return SubprocessRunner()
+
+
+@pytest.fixture
+def project(
+    project_path: Path, settings: Settings, runner: Runner, timings: TimingLog
 ) -> UVRevProject:
+    """The project in ``project_path``, it is not created"""
+    return UVRevProject(project_path, settings, runner, timings)
+
+
+@pytest.fixture
+def sample_project(project: UVRevProject, data_dir: Path) -> UVRevProject:
     """Create a project with a lock file that is not yet installed"""
-    environment.create_env(fake_basedir, project.project_path.name, project.settings)
+    environment.create_env(project)
     shutil.copytree(data_dir / "sample", project.project_path, dirs_exist_ok=True)
     revisions.create_revision(project, "Add sampleproject")
     return project
@@ -174,15 +187,13 @@ def synced_project(sample_project: UVRevProject) -> UVRevProject:
 
 
 @pytest.fixture
-def upgradeable_project(
-    project: UVRevProject, fake_basedir: Path, data_dir: Path
-) -> UVRevProject:
+def upgradeable_project(project: UVRevProject, data_dir: Path) -> UVRevProject:
     """Project with sampleproject 3.0.0 (upgradeable to 4.0.0) and peppercorn 0.5
 
     The packages are locked, but not installed: the lock file of the test data
     can not be synced with every Python version.
     """
-    environment.create_env(fake_basedir, project.project_path.name, project.settings)
+    environment.create_env(project)
     shutil.copytree(data_dir / "upgradeable", project.project_path, dirs_exist_ok=True)
     revisions.create_revision(project, "Add sampleproject")
     return project

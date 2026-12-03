@@ -14,12 +14,12 @@ from packaging.utils import canonicalize_name
 from packaging.version import Version
 
 from uvrev import constants, environment
-from uvrev.commands import git
+from uvrev.commands import TimingLog, git
 from uvrev.io import read_pyproject
 from uvrev.parser import parse_uv_lock_packages
 from uvrev.revisions import show_history
 from uvrev.settings import Settings
-from uvrev.types import UVRevProject
+from uvrev.types import Runner, UVRevProject
 
 
 def create_fake_env(path: Path) -> None:
@@ -129,6 +129,8 @@ class TestEnvCreate:
         project: UVRevProject,
         fake_basedir: Path,
         subtests: pytest.Subtests,
+        runner: Runner,
+        timings: TimingLog,
     ) -> None:
         """Created environments are listed, the default one is the path"""
         for cmd, folder in (
@@ -139,7 +141,7 @@ class TestEnvCreate:
                 result = invoke(*cmd)
                 target = fake_basedir / folder
                 assert result.exit_code == 0
-                proj = UVRevProject(target, Settings())
+                proj = UVRevProject(target, Settings(), runner, timings)
                 assert proj.exists()
 
                 # Output tells the user what where exactly thing were created
@@ -194,9 +196,7 @@ class TestEnvCreate:
 class TestEnvCreateIdempotent:
     """uvrev env create on existing environments and uvrev env fix"""
 
-    def test_create_again(
-        self, invoke: Invoker, project: UVRevProject, fake_basedir: Path
-    ) -> None:
+    def test_create_again(self, invoke: Invoker, project: UVRevProject) -> None:
         assert invoke("env", "create").exit_code == 0
         head = git("rev-parse", "HEAD", project=project, capture_output=True)
 
@@ -207,10 +207,8 @@ class TestEnvCreateIdempotent:
         assert "already exists" in result.output
         assert git("rev-parse", "HEAD", project=project, capture_output=True) == head
         # also the function itself is idempotent
-        assert (
-            environment.create_env(fake_basedir, constants.DEFAULT_ENV, Settings())
-            == project
-        )
+        environment.create_env(project)
+        assert git("rev-parse", "HEAD", project=project, capture_output=True) == head
 
     def test_created_marker(self, invoke: Invoker, project: UVRevProject) -> None:
         assert invoke("env", "create").exit_code == 0
@@ -240,9 +238,14 @@ class TestEnvCreateIdempotent:
         assert project.created_successfully()
 
     def test_warning_and_fix(
-        self, invoke: Invoker, project: UVRevProject, fake_basedir: Path
+        self,
+        invoke: Invoker,
+        project: UVRevProject,
+        fake_basedir: Path,
+        runner: Runner,
+        timings: TimingLog,
     ) -> None:
-        old = UVRevProject(fake_basedir / "old", Settings())
+        old = UVRevProject(fake_basedir / "old", Settings(), runner, timings)
         target = old.project_path
         create_fake_env(target)
 

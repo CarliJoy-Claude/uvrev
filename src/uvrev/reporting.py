@@ -18,6 +18,7 @@ import click
 from typed_settings.exceptions import TsError
 
 from . import constants
+from .commands import SubprocessRunner, TimingLog
 from .operations import (
     Outcome,
 )
@@ -30,7 +31,7 @@ from .revisions import changelog_of, get_last_revision_number
 from .settings import Settings, load_settings
 from .terminal import fatal_error, success
 from .tool import ToolServices
-from .types import Revision, UVRevProject
+from .types import Revision, Runner, Timings, UVRevProject
 from .verify import Problem, Verifier, verify
 
 
@@ -42,9 +43,13 @@ class Services:
     """
 
     settings: Settings
+    # starts the commands
+    runner: Runner = field(default_factory=SubprocessRunner)
+    # the times of the commands and steps of the call
+    timings: Timings = field(default_factory=TimingLog)
     # verify(project, fix) of the venv
     verify: Verifier = verify
-    # services of uvrev tool run
+    # services of uvrev tool run (besides runner and timings)
     tool: ToolServices = field(default_factory=ToolServices)
 
 
@@ -57,10 +62,37 @@ def get_services(ctx: click.Context | None) -> Services:
     root = ctx.find_root() if ctx else None
     if root is not None and isinstance(root.obj, Services):
         return root.obj
-    services = Services(load_valid_settings())
+    services = Services(load_valid_settings(), timings=get_timings(ctx))
     if root is not None:
         root.obj = services
     return services
+
+
+def get_timings(ctx: click.Context | None) -> Timings:
+    """The timings of the cli call, also before its Services exist.
+
+    So the times before a failure to load the settings are reported as well.
+    Without a context (no cli call) a new log is returned.
+    """
+    root = ctx.find_root() if ctx else None
+    if root is None:
+        return TimingLog()
+    if isinstance(root.obj, Services):
+        return root.obj.timings
+    timings: Timings = root.meta.setdefault(constants.TIMINGS_META, TimingLog())
+    return timings
+
+
+def get_runner_or_default(ctx: click.Context | None) -> Runner:
+    """The runner of the cli call, for the report of a failure.
+
+    Like ``get_settings_or_defaults``: the failure can be that the Services
+    could not be created.
+    """
+    root = ctx.find_root() if ctx else None
+    if root is not None and isinstance(root.obj, Services):
+        return root.obj.runner
+    return SubprocessRunner()
 
 
 def get_settings(ctx: click.Context | None) -> Settings:

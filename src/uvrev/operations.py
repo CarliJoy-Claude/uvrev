@@ -227,7 +227,10 @@ def scratch_copy(project: UVRevProject) -> Iterator[UVRevProject]:
         for path in project.source_paths:
             if path.exists():
                 shutil.copy2(path, directory)
-        yield UVRevProject(Path(directory), project.settings)
+        # the same runner and timings: the commands of a dry run are timed too
+        yield UVRevProject(
+            Path(directory), project.settings, project.runner, project.timings
+        )
 
 
 def run_steps(

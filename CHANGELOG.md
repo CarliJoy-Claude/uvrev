@@ -11,6 +11,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - README: the folders of uvrev and how to move them (`UVREV_BASE`, `UVREV_CACHE`, XDG variables).
   See the [README](README.md#folders).
 
+### Changed
+
+- Every command uvrev runs is shown on stderr with the time it took (`⮩ Executed in 2.4 seconds`),
+  also the check of the Python version of a venv and the tool of `uvrev tool run`.
+
 ### Fixed
 
 - `uvrev verify` and the repair after `uvrev unprotect` took the files of packages installed to `lib64`

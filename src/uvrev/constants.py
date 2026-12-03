@@ -46,16 +46,18 @@ INCOMPLETE_HINT = " (not created successfully, run 'uvrev env fix {name}' if it 
 # --- commands.py
 # stdout of internal commands is redirected here, so uvrev's stdout stays parseable
 STDERR_FD = 2
+# shown on stderr after each timed command or step
+ELAPSED_MESSAGE = "   ⮩ Executed in {seconds:.1f} seconds"
 
 # --- interpreter.py
 # Prints the version of the running interpreter, PEP 440 compatible
 # (platform.python_version() can be e.g. "3.15.0a1+" which is no valid version)
-PRINT_PYTHON_VERSION = """
-import sys
-v = sys.version_info
-pre = {"alpha": "a", "beta": "b", "candidate": "rc"}.get(v.releaselevel)
-print(f"{v.major}.{v.minor}.{v.micro}" + (f"{pre}{v.serial}" if pre else ""))
-"""
+# One line, as the command is shown on stderr.
+PRINT_PYTHON_VERSION = (
+    "import sys; v = sys.version_info; "
+    'pre = {"alpha": "a", "beta": "b", "candidate": "rc"}.get(v.releaselevel); '
+    'print(f"{v.major}.{v.minor}.{v.micro}" + (f"{pre}{v.serial}" if pre else ""))'
+)
 
 # --- marker.py
 # Seconds between two looks at the clock of the filesystem. Old filesystems
@@ -84,6 +86,9 @@ SCHEMA_VERSION: Final[int] = 2
 # key in click.Context.meta: error found while parsing the options, raised when
 # the command is invoked, so it is reported like the failures of the command
 DEFERRED_ERROR = "uvrev.deferred_error"
+# key in the meta of the click context: the timings of a call, before its
+# Services exist (e.g. if the settings are invalid)
+TIMINGS_META = "uvrev.timings"
 
 # --- settings.py
 APPNAME: Final[str] = "uvrev"

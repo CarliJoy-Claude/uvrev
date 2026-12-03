@@ -14,7 +14,6 @@ import hashlib
 import json
 import os
 import shutil
-import subprocess
 import tempfile
 import tomllib
 from collections.abc import Callable, Mapping, Sequence
@@ -42,11 +41,12 @@ from packaging.version import Version
 from platformdirs import user_cache_path
 
 from . import constants
-from .commands import UvRunner, show_cmd, uv_tool
+from .commands import UvRunner, UvTool, execute, show_cmd
 from .exceptions import SubprocessFailure, ToolError
 from .protection import writable
 from .settings import Settings
 from .terminal import warning
+from .types import Runner, Timings
 
 
 @dataclass(frozen=True)
@@ -379,7 +379,7 @@ def tool_request(
     extras: Sequence[str],
     python: str | None,
     directory: Path,
-    uv: UvRunner = uv_tool,
+    uv: UvRunner,
     download_file: Downloader = download,
 ) -> ToolRequest:
     """Resolve the version or fetch the wheel (into the directory)"""
@@ -466,9 +466,7 @@ def uv_environment(venv: Path | None = None) -> Mapping[str, str]:
     return MappingProxyType(env)
 
 
-def resolve_version(
-    name: NormalizedName, python: str | None, uv: UvRunner = uv_tool
-) -> Version:
+def resolve_version(name: NormalizedName, python: str | None, uv: UvRunner) -> Version:
     """Resolve the latest version with uv's index configuration and credentials"""
     python_args: tuple[str, ...] = ()
     if python is not None:
@@ -577,11 +575,11 @@ def check_embedded(
         )
 
 
-def get_uv_version(env: Mapping[str, str], uv: UvRunner = uv_tool) -> str:
+def get_uv_version(env: Mapping[str, str], uv: UvRunner) -> str:
     """Version of uv
 
-    >>> get_uv_version(os.environ).count(".") >= 1
-    True
+    >>> get_uv_version({}, lambda *args, **kwargs: "uv 0.13.6 (x86_64-unknown-linux-gnu)")
+    '0.13.6'
     """
     output = uv("--version", env=env, capture_stdout=True)
     return output.strip().removeprefix("uv ").split(" ")[0]
@@ -605,7 +603,7 @@ def sync_dependencies(
     directory: Path,
     request: ToolRequest,
     env: Mapping[str, str],
-    uv: UvRunner = uv_tool,
+    uv: UvRunner,
 ) -> None:
     """Install the locked dependencies without the project itself"""
     extra_args = tuple(chain.from_iterable(("--extra", e) for e in request.extras))
@@ -633,7 +631,7 @@ def sync_dependencies(
 
 
 def build_environment(
-    directory: Path, request: ToolRequest, settings: Settings, uv: UvRunner = uv_tool
+    directory: Path, request: ToolRequest, settings: Settings, uv: UvRunner
 ) -> None:
     """Build the environment in place (venvs are not relocatable)"""
     directory.mkdir(parents=True)
@@ -701,9 +699,11 @@ type LockFactory = Callable[[Path], AbstractContextManager[object]]
 
 @dataclass(frozen=True)
 class ToolServices:
-    """External services of ``uvrev tool run``, tests can replace them"""
+    """External services of ``uvrev tool run``, tests can replace them.
 
-    uv: UvRunner = uv_tool
+    uv and the tool itself are started by the runner of the call.
+    """
+
     download: Downloader = download
     build: Builder = build_environment
     # lock of an environment, so parallel runs don't build it twice
@@ -714,6 +714,8 @@ def ensure_environment(
     request: ToolRequest,
     refresh: bool,
     settings: Settings,
+    runner: Runner,
+    timings: Timings,
     services: ToolServices | None = None,
 ) -> Path:
     """Get the directory of a complete environment, build it if necessary.
@@ -732,10 +734,10 @@ def ensure_environment(
             # built by a parallel run while waiting for the lock
             return directory
         # a protected venv can only be deleted when it is writable
-        with writable(directory / ".venv", settings):
+        with writable(directory / ".venv", settings, runner, timings):
             shutil.rmtree(directory, ignore_errors=True)
             try:
-                services.build(directory, request, settings, services.uv)
+                services.build(directory, request, settings, UvTool(runner, timings))
             except BaseException:
                 shutil.rmtree(directory, ignore_errors=True)
                 raise
@@ -779,6 +781,8 @@ def run_tool(
     python: str | None,
     refresh: bool,
     settings: Settings,
+    runner: Runner,
+    timings: Timings,
     services: ToolServices | None = None,
 ) -> int:
     """Install the tool with its locked dependencies and run it.
@@ -799,9 +803,17 @@ def run_tool(
     services = services or ToolServices()
     with tempfile.TemporaryDirectory(prefix="uvrev-wheel-") as directory:
         request = tool_request(
-            spec, extras, python, Path(directory), services.uv, services.download
+            spec,
+            extras,
+            python,
+            Path(directory),
+            UvTool(runner, timings),
+            services.download,
         )
-        venv = ensure_environment(request, refresh, settings, services) / ".venv"
+        venv = (
+            ensure_environment(request, refresh, settings, runner, timings, services)
+            / ".venv"
+        )
     executable = script_path(venv, command)
     if not executable.is_file():
         scripts = console_scripts(venv, request.name)
@@ -810,6 +822,6 @@ def run_tool(
             f"Available: {', '.join(scripts) or 'none'}"
         )
 
+    # the tool writes to stdout
     cmd = (str(executable), *args)
-    show_cmd(cmd)
-    return subprocess.run(cmd, check=False).returncode
+    return execute(cmd, runner, timings, stdout=None, check=False).returncode

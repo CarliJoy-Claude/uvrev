@@ -11,13 +11,13 @@ from click.testing import CliRunner, Result
 
 import uvrev.cli
 from uvrev import constants, environment, operations, revisions
-from uvrev.commands import git
+from uvrev.commands import TimingLog, git
 from uvrev.exceptions import SubprocessFailure
 from uvrev.interpreter import get_python_version
 from uvrev.io import read_pyproject
 from uvrev.protection import unprotect
 from uvrev.settings import Settings
-from uvrev.types import UVRevProject
+from uvrev.types import Runner, UVRevProject
 
 
 def invoke(*args: str) -> Result:
@@ -44,7 +44,7 @@ def two_pythons() -> tuple[str, str]:
 @pytest.fixture
 def project(project: UVRevProject, fake_basedir: Path) -> UVRevProject:
     """Freshly created project (revision 0)"""
-    environment.create_env(fake_basedir, project.project_path.name, project.settings)
+    environment.create_env(project)
     return project
 
 
@@ -155,7 +155,11 @@ class TestPythonLock:
         assert python_version(project) == before
 
     def test_create_with_python(
-        self, project: UVRevProject, fake_basedir: Path
+        self,
+        project: UVRevProject,
+        fake_basedir: Path,
+        runner: Runner,
+        timings: TimingLog,
     ) -> None:
         """The given Python version is pinned"""
         version = get_python_version(project)
@@ -165,11 +169,16 @@ class TestPythonLock:
         result = invoke("env", "create", "pinned", "--python", minor)
 
         assert result.exit_code == 0, result.output
-        assert pinned(UVRevProject(fake_basedir / "pinned", Settings())) == minor
+        assert (
+            pinned(UVRevProject(fake_basedir / "pinned", Settings(), runner, timings))
+            == minor
+        )
 
-    def test_broken_interpreter(self, project: UVRevProject, tmp_path: Path) -> None:
+    def test_broken_interpreter(
+        self, project: UVRevProject, tmp_path: Path, runner: Runner, timings: TimingLog
+    ) -> None:
         """An empty folder: the venv of the created project links the real Python"""
-        project = UVRevProject(tmp_path, Settings())
+        project = UVRevProject(tmp_path, Settings(), runner, timings)
         python = project.venv_path / "bin" / "python"
         python.parent.mkdir(parents=True)
         python.write_text("#!/bin/sh\nexit 1\n")
@@ -301,9 +310,12 @@ class TestUpgradePython:
         assert pinned(project) == current
         assert python_version(project) == python_before
 
-    def test_upgrade_and_restore(self, fake_basedir: Path) -> None:
+    def test_upgrade_and_restore(
+        self, fake_basedir: Path, runner: Runner, timings: TimingLog
+    ) -> None:
         old_pinned, version = two_pythons()
-        project = environment.create_env(fake_basedir, "two", Settings(), old_pinned)
+        project = UVRevProject(fake_basedir / "two", Settings(), runner, timings)
+        environment.create_env(project, old_pinned)
         old_python = python_version(project)
         requires_python = read_pyproject(project)["project"]["requires-python"]
 
@@ -347,10 +359,13 @@ class TestUpgradePython:
             in last_commit_message(project)
         )
 
-    def test_below_requires_python(self, fake_basedir: Path) -> None:
+    def test_below_requires_python(
+        self, fake_basedir: Path, runner: Runner, timings: TimingLog
+    ) -> None:
         """uv python pin refuses versions not matching requires-python"""
         old, new = two_pythons()
-        project = environment.create_env(fake_basedir, "two", Settings(), new)
+        project = UVRevProject(fake_basedir / "two", Settings(), runner, timings)
+        environment.create_env(project, new)
 
         result = invoke("upgrade-python", "-e", "two", old, "--json")
 
@@ -387,10 +402,13 @@ class TestAddPython:
         subject = last_commit_message(project).splitlines()[0]
         assert subject == "(rev 1) Added: peppercorn"
 
-    def test_add_with_python(self, fake_basedir: Path) -> None:
+    def test_add_with_python(
+        self, fake_basedir: Path, runner: Runner, timings: TimingLog
+    ) -> None:
         """uv python pin pins the version, uv add installs it"""
         old, new = two_pythons()
-        project = environment.create_env(fake_basedir, "two", Settings(), old)
+        project = UVRevProject(fake_basedir / "two", Settings(), runner, timings)
+        environment.create_env(project, old)
         old_python = python_version(project)
         requires_python = read_pyproject(project)["project"]["requires-python"]
 
@@ -415,10 +433,13 @@ class TestAddPython:
             f"Upgraded Python: {old_python} → {python_version(project)} (pinned {new})"
         )
 
-    def test_add_with_python_below_requires_python(self, fake_basedir: Path) -> None:
+    def test_add_with_python_below_requires_python(
+        self, fake_basedir: Path, runner: Runner, timings: TimingLog
+    ) -> None:
         """uv refuses the version, the files are not changed"""
         old, new = two_pythons()
-        project = environment.create_env(fake_basedir, "two", Settings(), new)
+        project = UVRevProject(fake_basedir / "two", Settings(), runner, timings)
+        environment.create_env(project, new)
 
         result = invoke("add", "-e", "two", "--python", old, "peppercorn")
 
@@ -492,9 +513,12 @@ class TestUpgradeWithPython:
         )
         assert status == ""
 
-    def test_other_python(self, fake_basedir: Path) -> None:
+    def test_other_python(
+        self, fake_basedir: Path, runner: Runner, timings: TimingLog
+    ) -> None:
         old, new = two_pythons()
-        project = environment.create_env(fake_basedir, "two", Settings(), old)
+        project = UVRevProject(fake_basedir / "two", Settings(), runner, timings)
+        environment.create_env(project, old)
         old_python = python_version(project)
 
         result = invoke("upgrade", "-e", "two", "--python", new, "--json")
@@ -589,7 +613,11 @@ class TestInterpreterPath:
         assert status == ""
 
     def test_env_create_pins_path(
-        self, project: UVRevProject, fake_basedir: Path
+        self,
+        project: UVRevProject,
+        fake_basedir: Path,
+        runner: Runner,
+        timings: TimingLog,
     ) -> None:
         """env create pins the path itself, not only the minor version"""
         interpreter = real_interpreter(project)
@@ -602,7 +630,7 @@ class TestInterpreterPath:
         report: dict[str, Any] = json.loads(result.stdout)
         assert report["python_request"] == str(interpreter)
         assert report["python"] == python_version(project)
-        created = UVRevProject(fake_basedir / "byPath", Settings())
+        created = UVRevProject(fake_basedir / "byPath", Settings(), runner, timings)
         assert pinned(created) == str(interpreter)
         status = git("status", "--porcelain", project=created, capture_output=True)
         assert status == ""
