@@ -15,6 +15,10 @@ project folder. Environments are uv projects with `[tool.uv] package = false`.
 
 ## Workflow
 
+- Before making new changes, rebase the branch onto the current `main` of
+  GitLab (`git fetch https://gitlab.com/Kound/uvrev.git main`, then
+  `git rebase FETCH_HEAD`): GitHub is only a mirror and can be behind.
+  Check the new commits for changes that conflict in logic first (see below).
 - Before changing anything, run `prek run --all-files` to make sure the
   current state is green.
 - Validate before every commit with `prek run --all-files`
