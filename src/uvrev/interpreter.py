@@ -15,7 +15,6 @@ from packaging.version import Version
 from . import constants
 from .commands import execute, uv
 from .exceptions import CommandNotFoundError, SubprocessFailure
-from .terminal import warning
 from .types import Runner, Timings, UVRevProject
 
 
@@ -84,10 +83,7 @@ def pinnable_interpreter(python: Path, runner: Runner, timings: Timings) -> Path
         ).stdout.strip()
     except (SubprocessFailure, CommandNotFoundError, OSError):
         return python
-    if not output or Path(output) == python:
-        return python
-    warning(f"{python} starts the interpreter {output}: it is pinned instead")
-    return Path(output)
+    return Path(output) if output else python
 
 
 def update_python_lock(project: UVRevProject) -> None:

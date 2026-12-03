@@ -607,7 +607,6 @@ class TestInterpreterPath:
         result = invoke("upgrade-python", str(launcher), "--json")
 
         assert result.exit_code == 0, result.output
-        assert f"{launcher} starts the interpreter {interpreter}" in result.stderr
         report: dict[str, Any] = json.loads(result.stdout)
         assert report["arguments"] == [str(interpreter)]
         assert pinned(project) == str(interpreter)
