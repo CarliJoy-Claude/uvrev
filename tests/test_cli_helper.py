@@ -91,16 +91,12 @@ class TestEnvOptionCallback:
 
 
 class TestGetBaseDir:
-    def test_env_undefined(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """If UVREV_BASE is not defined, use user_data_path"""
-        monkeypatch.delenv("UVREV_BASE", raising=False)
-
+    def test_env_undefined(self, tmp_path: Path) -> None:
+        """If UVREV_BASE is not defined, use user_data_path (XDG_DATA_HOME)"""
         result = get_base_dir()
 
-        assert result.relative_to(Path.home())
-        assert "uvrev" in result.name
+        assert result == tmp_path / "data" / "uvrev"
         assert result.is_dir()
-        assert result.is_absolute()
 
     def test_env_defined(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         """UVREV_BASE defines the base_dir"""

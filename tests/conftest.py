@@ -7,11 +7,19 @@ from typing import Protocol
 
 import pytest
 from click.testing import CliRunner, Result
+from platformdirs import user_cache_path, user_data_path
 
 import uvrev.cli
 from uvrev import constants, environment, operations, revisions
 from uvrev.settings import Settings
 from uvrev.types import UVRevProject
+
+# platformdirs folders of uvrev, isolated in tmp_path by isolate_settings
+XDG_FOLDERS = {
+    "XDG_CONFIG_HOME": "config",
+    "XDG_DATA_HOME": "data",
+    "XDG_CACHE_HOME": "cache",
+}
 
 
 @pytest.fixture
@@ -35,19 +43,26 @@ def fix_env(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def isolate_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """
-    Never use the settings of the user running the tests
+    Never use the settings and folders of the user running the tests
+
+    All ``UVREV_*`` variables are removed (autouse fixtures are set up before
+    the others, so ``fake_basedir`` sets ``UVREV_BASE`` afterwards) and the
+    folders of platformdirs (``constants.config_file()``, ``get_base_dir()``,
+    ``get_cache_dir()``) point into ``tmp_path``.
 
     Returns:
         Path of the (not yet existing) settings file
     """
     for name in os.environ:
-        if name.startswith("UVREV_") and name != "UVREV_BASE":
+        if name.startswith("UVREV_"):
             monkeypatch.delenv(name)
-    # platformdirs uses XDG_CONFIG_HOME on Linux (CI), not on macOS or Windows
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    config_file = constants.config_file()
-    assert config_file.is_relative_to(tmp_path), "settings are not isolated"
-    return config_file
+    # platformdirs uses the XDG variables on Linux (CI), not on Windows
+    for name, folder in XDG_FOLDERS.items():
+        monkeypatch.setenv(name, str(tmp_path / folder))
+    paths = (constants.config_file(), user_data_path("uvrev"), user_cache_path("uvrev"))
+    for path in paths:
+        assert path.is_relative_to(tmp_path), f"{path} is not isolated"
+    return constants.config_file()
 
 
 @pytest.fixture(scope="session", autouse=True)

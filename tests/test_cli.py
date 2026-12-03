@@ -64,16 +64,6 @@ def shared_project(shared_basedir: Path) -> UVRevProject:
     return UVRevProject(shared_basedir / constants.DEFAULT_ENV, Settings())
 
 
-@pytest.fixture(autouse=True)
-def tmp_basedir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """
-    Ensure only tmp basedir are used
-    """
-    base_dir = tmp_path / "tmp_basedir"
-    monkeypatch.setenv("UVREV_BASE", str(base_dir))
-    return base_dir
-
-
 def parse_report(result: Result) -> dict[str, Any]:
     """Parse the JSON report, ensuring nothing else was written to stdout"""
     report: dict[str, Any] = json.loads(result.stdout)
