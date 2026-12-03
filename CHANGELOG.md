@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.8] (2026-12-03)
 
 ### Added
 
@@ -18,6 +18,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Every command uvrev runs is shown on stderr with the time it took (`⮩ Executed in 2.4 seconds`),
   also the check of the Python version of a venv and the tool of `uvrev tool run`.
+  Longer steps of uvrev itself are shown and timed the same way (`⏵ check_files()`, `⏵ changed_since()`,
+  `⏵ download(URL)`).
 
 ### Fixed
 
@@ -308,6 +310,7 @@ First real release.
 - `uvrev history` shows the revisions and `uvrev restore` goes back to a previous one.
 - `uvrev path` shows the location of an environment.
 
+[0.8]: https://gitlab.com/Kound/uvrev/-/compare/0.7.2...0.8
 [0.7.2]: https://gitlab.com/Kound/uvrev/-/compare/0.7.1...0.7.2
 [0.7.1]: https://gitlab.com/Kound/uvrev/-/compare/0.7...0.7.1
 [0.7]: https://gitlab.com/Kound/uvrev/-/compare/0.6...0.7
