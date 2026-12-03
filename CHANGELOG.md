@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- README: the folders of uvrev and how to move them (`UVREV_BASE`, `UVREV_CACHE`, XDG variables).
+  See the [README](README.md#folders).
+
 ## [0.7.2] (2026-12-03)
 
 ### Changed

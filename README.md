@@ -223,6 +223,38 @@ verify_after_change = false
 Each setting can be overridden by an environment variable, e.g. `UVREV_PROTECT=false`
 or `UVREV_PYTHON_VERSIONS_SUPPORTED=3.12:3.14` (`3.12,3.14` works as well).
 
+### Folders
+
+uvrev stores its files in the user folders of the platform, determined by
+[platformdirs](https://platformdirs.readthedocs.io/) for the app name `uvrev`:
+
+| Folder | Contains | Default on Linux | Change it with |
+|---|---|---|---|
+| Data (`user_data_path`) | the environments | `~/.local/share/uvrev` | `UVREV_BASE` or `XDG_DATA_HOME` |
+| Config (`user_config_path`) | `config.toml` | `~/.config/uvrev` | `XDG_CONFIG_HOME` (or more files in `UVREV_SETTINGS`) |
+| Cache (`user_cache_path`) | the environments of `uvrev tool run` | `~/.cache/uvrev` | `UVREV_CACHE` or `XDG_CACHE_HOME` |
+
+On Linux, platformdirs follows the [XDG Base Directory Specification](https://specifications.freedesktop.org/basedir-spec/latest/):
+`uvrev` is appended to the XDG folder. To keep all files of uvrev below `/srv/uvrev`, for example:
+
+```bash
+export XDG_DATA_HOME=/srv/uvrev/data       # environments in /srv/uvrev/data/uvrev
+export XDG_CONFIG_HOME=/srv/uvrev/config   # settings in /srv/uvrev/config/uvrev/config.toml
+export XDG_CACHE_HOME=/srv/uvrev/cache     # tool cache in /srv/uvrev/cache/uvrev
+```
+
+The XDG variables change the folders of all programs using them. To move only the folders of uvrev,
+use `UVREV_BASE` and `UVREV_CACHE` instead; they are taken as given (no `uvrev` is appended):
+
+```bash
+export UVREV_BASE=/srv/uvrev/envs
+export UVREV_CACHE=/srv/uvrev/cache
+```
+
+On macOS and Windows, platformdirs uses the folders of the platform
+(e.g. `~/Library/Application Support/uvrev` on macOS); `UVREV_BASE` and `UVREV_CACHE` work there as well.
+`uvrev settings` shows the location of the settings file, `uvrev path` the one of an environment.
+
 ---
 
 ## JSON Output
@@ -590,7 +622,7 @@ sdists, source directories and VCS URLs are not supported, as they would need a 
 To run a tool from its source tree with its locked dependencies, use `uv sync --locked` there.
 
 uv's normal configuration is used (indexes, credentials), except `UV_FROZEN`, `UV_LOCKED`, `UV_NO_SYNC` and `UV_PROJECT_ENVIRONMENT`, which are ignored.
-The environments are cached in `tools/` of the uvrev cache directory (`platformdirs.user_cache_dir("uvrev")`, can be changed with `UVREV_CACHE`).
+The environments are cached in `tools/` of the uvrev cache directory (`platformdirs.user_cache_dir("uvrev")`, can be changed with `UVREV_CACHE`, see [Folders](#folders)).
 
 ---
 
