@@ -10,7 +10,7 @@ The commands themselves are in ``cli.py``, the schema of the reports in
 ``report.py``.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, NoReturn, Protocol
 
@@ -31,7 +31,14 @@ from .revisions import changelog_of, get_last_revision_number
 from .settings import Settings, load_settings
 from .terminal import fatal_error, success
 from .tool import ToolServices
-from .types import Revision, Runner, Timings, UVRevProject
+from .types import (
+    ElapsedSeconds,
+    Revision,
+    Runner,
+    TimedName,
+    Timings,
+    UVRevProject,
+)
 from .verify import Problem, Verifier, verify
 
 
@@ -128,7 +135,17 @@ def load_valid_settings() -> Settings:
 class JsonReport(Protocol):
     """A report printed with --json"""
 
-    def to_json(self) -> str: ...
+    def to_json(
+        self, timings: Sequence[tuple[TimedName, ElapsedSeconds]] = ()
+    ) -> str: ...
+
+
+def emit_report(report: JsonReport) -> None:
+    """Print the report when the command ended, see ``ReportingCommand``.
+
+    So it contains the time of the whole command (``main()``).
+    """
+    click.get_current_context().meta[constants.PENDING_REPORT] = report
 
 
 # builds the report of a failed command from its context and the error message
@@ -159,6 +176,21 @@ class ReportingCommand(click.Command):
         self.report_options = report_options
 
     def invoke(self, ctx: click.Context) -> Any:
+        """Run the command, its report is printed when it ended (also by exit).
+
+        The report contains the times of the commands and steps, and of the
+        whole command (``main()``), which is only shown there.
+        """
+        timings = get_timings(ctx)
+        try:
+            with timings.timed(constants.MAIN_TIMING, show=False):
+                return self.invoke_reporting(ctx)
+        finally:
+            if report := ctx.meta.pop(constants.PENDING_REPORT, None):
+                click.echo(report.to_json(timings.entries()))
+
+    def invoke_reporting(self, ctx: click.Context) -> Any:
+        """Run the command, a failure is reported"""
         try:
             return self.invoke_command(ctx)
         except click.ClickException as e:
@@ -178,14 +210,14 @@ class ReportingCommand(click.Command):
         return super().invoke(ctx)
 
     def echo_error_report(self, ctx: click.Context, message: str) -> bool:
-        """Print the report of a failure, if --json was given.
+        """Print the report of a failure (when the command ended), if --json was given.
 
         Returns:
-            True if the report was printed.
+            True if the report is printed.
         """
         if not ctx.params.get("as_json") or self.error_report is None:
             return False
-        click.echo(self.error_report(ctx, message).to_json())
+        emit_report(self.error_report(ctx, message))
         return True
 
     def fail(self, ctx: click.Context, e: click.ClickException) -> NoReturn:
@@ -319,6 +351,6 @@ def report_outcome(outcome: Outcome, as_json: bool, dry_run: bool = False) -> No
             message,
             outcome.repaired,
         )
-        click.echo(report.to_json())
+        emit_report(report)
     if message:
         fatal_error(message)

@@ -53,6 +53,7 @@ from .reporting import (
     UvrevGroup,
     change_error_report,
     echo_problems,
+    emit_report,
     get_runner_or_default,
     get_services,
     get_settings,
@@ -167,7 +168,7 @@ def env_create(
                 f"Change it with 'uvrev upgrade-python {python}'."
             )
     if as_json:
-        click.echo(env_create_report(ctx, created).to_json())
+        emit_report(env_create_report(ctx, created))
 
 
 @env.command("fix")
@@ -566,7 +567,7 @@ def protect(ctx: click.Context, project: UVRevProject, as_json: bool) -> None:
         report = protect_report(
             ctx, changed=repaired is not None, protected=True, repaired=repaired
         )
-        click.echo(report.to_json())
+        emit_report(report)
 
 
 @cli.command(error_report=protect_error_report)
@@ -613,7 +614,7 @@ def unprotect(ctx: click.Context, project: UVRevProject, as_json: bool) -> None:
         warning("The next change of the environment repairs it again.")
     if as_json:
         report = protect_report(ctx, changed, protected=False, state=marker.state)
-        click.echo(report.to_json())
+        emit_report(report)
 
 
 def verify_report(
@@ -662,7 +663,7 @@ def verify_cmd(
             "fix them with 'uvrev verify --fix'"
         )
     if as_json:
-        click.echo(verify_report(ctx, result, message).to_json())
+        emit_report(verify_report(ctx, result, message))
     if message:
         fatal_error(message)
     success("Environment is fine.")

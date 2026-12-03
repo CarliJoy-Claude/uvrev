@@ -89,6 +89,10 @@ DEFERRED_ERROR = "uvrev.deferred_error"
 # key in the meta of the click context: the timings of a call, before its
 # Services exist (e.g. if the settings are invalid)
 TIMINGS_META = "uvrev.timings"
+# key in the meta of the click context: the report, printed when the command ended
+PENDING_REPORT = "uvrev.pending_report"
+# name of the timing of the whole command in the JSON report
+MAIN_TIMING = "main()"
 
 # --- settings.py
 APPNAME: Final[str] = "uvrev"

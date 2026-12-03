@@ -10,6 +10,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - README: the folders of uvrev and how to move them (`UVREV_BASE`, `UVREV_CACHE`, XDG variables).
   See the [README](README.md#folders).
+- JSON reports: `timings` lists the time of every executed command, of longer steps
+  (e.g. `check_files()` of `verify`) and of the whole command (`main()`).
+  See the [README](README.md#json-output).
 
 ### Changed
 

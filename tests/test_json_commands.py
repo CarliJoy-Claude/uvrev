@@ -20,11 +20,19 @@ HEADER = ("schema_version", "status", "command", "arguments", "options")
 
 
 def report(result: Result, exit_code: int = 0) -> dict[str, Any]:
-    """Parse the report: nothing else is on stdout, the common fields come first"""
+    """Parse the report: nothing else is on stdout, the common fields come first.
+
+    The timings (last, the whole command main() at the end) are checked and
+    removed, as their values change with every run.
+    """
     assert result.exit_code == exit_code, result.output
     data: dict[str, Any] = json.loads(result.stdout)
     assert tuple(data)[: len(HEADER)] == HEADER
-    assert tuple(data)[-1] == "error_message"
+    assert tuple(data)[-2:] == ("error_message", "timings")
+    timings = data.pop("timings")
+    assert all(set(entry) == {"cmd", "seconds"} for entry in timings)
+    assert all(entry["seconds"] >= 0 for entry in timings)
+    assert timings[-1]["cmd"] == "main()"
     assert data["schema_version"] == 2
     assert data["status"] == ("error" if exit_code else "success")
     assert (data["error_message"] is None) is (exit_code == 0)
@@ -255,3 +263,17 @@ class TestVerify:
         data = report(result, exit_code=1)
         assert data["error_message"] == "uv failed"
         assert data["problems"] == data["remaining_problems"] == []
+
+
+class TestTimings:
+    def test_change(self, invoke: Invoker, synced_project: UVRevProject) -> None:
+        """The commands and steps of a change, the whole command is last"""
+        result = invoke("add", "peppercorn", "--verify", "--json")
+
+        assert result.exit_code == 0, result.output
+        names = [entry["cmd"] for entry in json.loads(result.stdout)["timings"]]
+        assert "$ uv add --raw 'peppercorn>=0'" in names
+        assert "check_files()" in names
+        assert names[-1] == "main()"
+        # main() is only in the JSON: one time line for each command and step
+        assert result.stderr.count("⮩ Executed in") == len(names) - 1

@@ -267,7 +267,7 @@ It is accepted by
 - `env create`, `protect`, `unprotect` and `verify`, see [Reports of other commands](#reports-of-other-commands).
 
 All reports start with the fields `schema_version`, `status`, `command`, `arguments` and `options`
-and end with `error_message`.
+and end with `error_message` and `timings`.
 
 ```bash
 uvrev add pandas numpy --json
@@ -303,7 +303,13 @@ uvrev add pandas numpy --json
   "environments": null,
   "repair": null,
   "verify": null,
-  "error_message": null
+  "error_message": null,
+  "timings": [
+    {"cmd": "$ uv add --raw 'pandas>=0' 'numpy>=0'", "seconds": 3.512},
+    {"cmd": "$ uv sync", "seconds": 0.412},
+    {"cmd": "$ git add -- .python-version pyproject.toml uv.lock", "seconds": 0.008},
+    {"cmd": "main()", "seconds": 4.087}
+  ]
 }
 ```
 
@@ -328,6 +334,7 @@ uvrev add pandas numpy --json
 | `repair` | `object \| null` | The repair of an environment that was unprotected with `uvrev unprotect`, done before the change: `mode` (`fast`: by the files changed since unprotecting, `full`: by the hash of every file), `packages` (the reinstalled packages), `removed_files` and `regenerated` (`true` if the files of the virtual environment itself were created again). `null` if the environment was not unprotected. See [Hotfixes](#hotfixes-unprotect-and-protect). |
 | `verify` | `object \| null` | The result of verifying the venv after the change (`--verify` or the setting `verify_after_change`): `problems`, `remaining_problems` and `fixed` like in the [report of `uvrev verify`](#reports-of-other-commands). `null` if it did not run. If problems remain, `status` is `"error"`, but the other fields still describe the change that was made. |
 | `error_message` | `string \| null` | The error, if `status` is `"error"`. |
+| `timings` | `array[object]` | The time each executed command (`cmd` starts with `$ `) and each longer step (e.g. `check_files()`, the check of the files of `--verify`) took, in the order they finished, in `seconds`. The last entry, `main()`, is the time of the whole uvrev command. On stderr every command and step is followed by `⮩ Executed in 3.5 seconds`, only `main()` is not shown. Reports of failures and of the other commands contain `timings` as well. |
 
 All package names are [normalized](https://packaging.python.org/en/latest/specifications/name-normalization/) and sorted.
 
@@ -399,7 +406,8 @@ If problems remain, `status` is `"error"`, `error_message` says how many, and th
   ],
   "remaining_problems": [],
   "fixed": true,
-  "error_message": null
+  "error_message": null,
+  "timings": [{"cmd": "check_files()", "seconds": 0.982}, {"cmd": "main()", "seconds": 1.104}]
 }
 ```
 
