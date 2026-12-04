@@ -1,10 +1,11 @@
+import json
 import os
 import shutil
 import subprocess
 from collections.abc import Generator
 from pathlib import Path
 from textwrap import dedent
-from typing import Protocol
+from typing import Any, Protocol
 
 import pytest
 from click.testing import CliRunner, Result
@@ -255,3 +256,35 @@ def create_fake_env(path: Path, is_package: bool = False) -> None:
 def uncommitted(project: UVRevProject) -> str:
     """The changes in the folder of the project since the last commit (git status)"""
     return git("status", "--porcelain", project=project, capture_output=True)
+
+
+# the fields of every JSON report that come first
+REPORT_HEADER = ("schema_version", "status", "command", "arguments", "options")
+
+# the changes of a report without any change
+NO_CHANGES: dict[str, list[str]] = {
+    "added": [],
+    "updated": [],
+    "downgraded": [],
+    "removed": [],
+}
+
+
+def json_report(result: Result, exit_code: int = 0) -> dict[str, Any]:
+    """Parse the report: nothing else is on stdout, the common fields come first.
+
+    The timings (last, the whole command main() at the end) are checked and
+    removed, as their values change with every run.
+    """
+    assert result.exit_code == exit_code, result.output
+    data: dict[str, Any] = json.loads(result.stdout)
+    assert tuple(data)[: len(REPORT_HEADER)] == REPORT_HEADER
+    assert tuple(data)[-2:] == ("error_message", "timings")
+    timings = data.pop("timings")
+    assert all(set(entry) == {"cmd", "seconds"} for entry in timings)
+    assert all(entry["seconds"] >= 0 for entry in timings)
+    assert timings[-1]["cmd"] == "main()"
+    assert data["schema_version"] == 2
+    assert data["status"] == ("error" if exit_code else "success")
+    assert (data["error_message"] is None) is (exit_code == 0)
+    return data

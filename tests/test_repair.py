@@ -1,14 +1,19 @@
 """uvrev unprotect for a hotfix, and the repair by the next protecting command"""
 
-import json
 import os
 import shutil
 import signal
 from pathlib import Path
-from typing import Any
 
 import pytest
-from conftest import SAMPLE, Invoker, sample_module, uncommitted, writable_paths
+from conftest import (
+    SAMPLE,
+    Invoker,
+    json_report,
+    sample_module,
+    uncommitted,
+    writable_paths,
+)
 
 from uvrev.commands import TimingLog
 from uvrev.exceptions import SubprocessFailure
@@ -462,11 +467,11 @@ class TestCli:
 
         assert result.exit_code == 0
         assert "not known since when the venv is writable" in result.stderr
-        assert json.loads(result.stdout)["state"] == "forced"
+        assert json_report(result)["state"] == "forced"
 
         result = invoke("protect", "--json")
 
-        repaired = json.loads(result.stdout)["repair"]
+        repaired = json_report(result)["repair"]
         assert (repaired["mode"], repaired["regenerated"]) == ("full", True)
         assert "files of the venv itself created again" in result.stderr
         assert "uvrev sync --clean" not in result.stderr
@@ -490,8 +495,7 @@ class TestCli:
 
         result = invoke("add", "six", "--json")
 
-        assert result.exit_code == 0, result.output
-        report: dict[str, Any] = json.loads(result.stdout)
+        report = json_report(result)
         assert report["repair"] == {
             "mode": "fast",
             "packages": [SAMPLE],
@@ -508,7 +512,7 @@ class TestCli:
     def test_not_marked_no_repair(
         self, invoke: Invoker, synced_project: UVRevProject
     ) -> None:
-        report = json.loads(invoke("sync", "--json").stdout)
+        report = json_report(invoke("sync", "--json"))
 
         assert report["repair"] is None
 
@@ -522,7 +526,7 @@ class TestCli:
         result = invoke("add", "six", "--dry-run", "--json")
 
         assert result.exit_code == 0, result.output
-        assert json.loads(result.stdout)["repair"] is None
+        assert json_report(result)["repair"] is None
         assert "hotfix" in sample_module(synced_project).read_text()
         assert marker(synced_project) == mark
 
@@ -561,9 +565,7 @@ class TestCli:
 
         result = invoke("sync", "--json")
 
-        assert result.exit_code == 1
-        report: dict[str, Any] = json.loads(result.stdout)
-        assert report["status"] == "error"
+        report = json_report(result, exit_code=1)
         assert "uv venv" in report["error_message"]
         assert marker(synced_project) == mark
 
@@ -578,7 +580,7 @@ class TestCli:
         result = invoke("sync", "--json")
 
         assert result.exit_code == 0, result.output
-        assert json.loads(result.stdout)["repair"]["regenerated"] is True
+        assert json_report(result)["repair"]["regenerated"] is True
         assert activate.read_text() == original
         assert marker(synced_project) is None
 
@@ -656,8 +658,7 @@ class TestSyncClean:
 
         result = invoke("sync", "--clean", "--json")
 
-        assert result.exit_code == 0, result.output
-        report: dict[str, Any] = json.loads(result.stdout)
+        report = json_report(result)
         assert report["options"] == {"clean": True}
         assert report["repair"] is None
         # the versions are the same, so no package changed
@@ -686,6 +687,6 @@ class TestSyncClean:
     def test_sync_option_in_report(
         self, invoke: Invoker, synced_project: UVRevProject
     ) -> None:
-        report = json.loads(invoke("sync", "--json").stdout)
+        report = json_report(invoke("sync", "--json"))
 
         assert report["options"] == {"clean": False}

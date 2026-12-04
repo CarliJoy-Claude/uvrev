@@ -1,13 +1,12 @@
 """With --json every failure prints a report, missing commands are named"""
 
-import json
 import shutil
 from pathlib import Path
 from typing import Any
 
 import pytest
 from click.testing import CliRunner, Result
-from conftest import Invoker, uncommitted
+from conftest import Invoker, json_report, uncommitted
 
 from uvrev.cli import cli
 from uvrev.commands import git, uv
@@ -20,9 +19,7 @@ from uvrev.verify import VerifyResult
 
 def error_report(result: Result) -> dict[str, Any]:
     """The report of a failed command: nothing else is on stdout, exit code 1"""
-    assert result.exit_code == 1, result.output
-    report: dict[str, Any] = json.loads(result.stdout)
-    assert report["status"] == "error"
+    report = json_report(result, exit_code=1)
     assert report["all_changed_packages"] == []
     return report
 
@@ -65,8 +62,9 @@ class TestUnknownEnvironment:
 
         result = invoke("protect", "-e", "nope", "--json")
 
-        assert result.exit_code == 1, result.output
-        assert json.loads(result.stdout)["path"] == str(fake_basedir / "nope" / ".venv")
+        assert json_report(result, exit_code=1)["path"] == str(
+            fake_basedir / "nope" / ".venv"
+        )
 
     def test_without_json(self, invoke: Invoker, fake_basedir: Path) -> None:
         """Without --json it is a usage error like before"""

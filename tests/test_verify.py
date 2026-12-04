@@ -1,10 +1,9 @@
-import json
 import shutil
 from pathlib import Path
 
 import pytest
 from click.testing import CliRunner, Result
-from conftest import SAMPLE, Invoker, sample_module, writable_paths
+from conftest import SAMPLE, Invoker, json_report, sample_module, writable_paths
 
 from uvrev import operations
 from uvrev.cli import cli
@@ -389,8 +388,7 @@ class TestVerifyAfterChange:
 
         assert result.exit_code == 0
         # stdout only contains the report
-        report = json.loads(result.stdout)
-        assert report["status"] == "success"
+        report = json_report(result)
         assert "--reinstall-package=sampleproject" in result.stderr
         assert "changed" not in sample_module(synced_project).read_text()
         # the report shows what verify found and repaired
@@ -410,7 +408,7 @@ class TestVerifyAfterChange:
     def test_nothing_to_fix(
         self, invoke: Invoker, synced_project: UVRevProject
     ) -> None:
-        report = json.loads(invoke("sync", "--verify", "--json").stdout)
+        report = json_report(invoke("sync", "--verify", "--json"))
 
         assert report["verify"] == {
             "problems": [],
@@ -449,16 +447,14 @@ class TestVerifyAfterChange:
         assert result.exit_code == 0
         assert not sample_module(synced_project).exists()
         # null: verify did not run
-        assert json.loads(result.stdout)["verify"] is None
+        assert json_report(result)["verify"] is None
 
     def test_fails(self, synced_project: UVRevProject) -> None:
         """Problems that remain fail the command, the report still shows the change"""
         result = invoke_unfixable("add", "peppercorn", "--verify", "--json")
 
-        assert result.exit_code == 1
+        report = json_report(result, exit_code=1)
         assert "1 problem(s) could not be fixed" in result.stderr
-        report = json.loads(result.stdout)
-        assert report["status"] == "error"
         assert report["error_message"] == "1 problem(s) could not be fixed"
         # the revision was created before verifying
         assert (report["previous_revision"], report["revision"]) == (1, 2)

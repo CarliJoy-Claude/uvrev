@@ -2,12 +2,11 @@
 
 import json
 from pathlib import Path
-from typing import Any
 
 import click
 import pytest
-from click.testing import CliRunner, Result
-from conftest import Invoker, sample_module
+from click.testing import CliRunner
+from conftest import Invoker, json_report, sample_module
 
 from uvrev.cli import cli
 from uvrev.protection import unprotect
@@ -16,28 +15,6 @@ from uvrev.settings import load_settings
 from uvrev.types import UVRevProject
 from uvrev.verify import Problem, VerifyResult
 
-HEADER = ("schema_version", "status", "command", "arguments", "options")
-
-
-def report(result: Result, exit_code: int = 0) -> dict[str, Any]:
-    """Parse the report: nothing else is on stdout, the common fields come first.
-
-    The timings (last, the whole command main() at the end) are checked and
-    removed, as their values change with every run.
-    """
-    assert result.exit_code == exit_code, result.output
-    data: dict[str, Any] = json.loads(result.stdout)
-    assert tuple(data)[: len(HEADER)] == HEADER
-    assert tuple(data)[-2:] == ("error_message", "timings")
-    timings = data.pop("timings")
-    assert all(set(entry) == {"cmd", "seconds"} for entry in timings)
-    assert all(entry["seconds"] >= 0 for entry in timings)
-    assert timings[-1]["cmd"] == "main()"
-    assert data["schema_version"] == 2
-    assert data["status"] == ("error" if exit_code else "success")
-    assert (data["error_message"] is None) is (exit_code == 0)
-    return data
-
 
 class TestEnvCreate:
     def test_created(self, invoke: Invoker, project: UVRevProject) -> None:
@@ -45,7 +22,7 @@ class TestEnvCreate:
 
         pinned = project.python_version_path.read_text().strip()
         exact = project.python_lock_path.read_text().strip()
-        assert report(result) == {
+        assert json_report(result) == {
             "schema_version": 2,
             "status": "success",
             "command": "env create",
@@ -63,12 +40,12 @@ class TestEnvCreate:
 
     def test_existing(self, invoke: Invoker, fake_basedir: Path) -> None:
         """created is false and --python is not applied, but reported"""
-        first = report(invoke("env", "create", "demo", "--json"))
+        first = json_report(invoke("env", "create", "demo", "--json"))
         pinned = first["python_request"]
 
         result = invoke("env", "create", "demo", "--python", "3.99", "--json")
 
-        data = report(result)
+        data = json_report(result)
         assert data["arguments"] == ["demo"]
         assert data["options"] == {"python": "3.99", "force": False}
         assert data["created"] is False
@@ -80,7 +57,7 @@ class TestEnvCreate:
 
     def test_existing_same_request(self, invoke: Invoker, fake_basedir: Path) -> None:
         """No warning if the request is the pinned one"""
-        pinned = report(invoke("env", "create", "--json"))["python_request"]
+        pinned = json_report(invoke("env", "create", "--json"))["python_request"]
 
         result = invoke("env", "create", "--python", pinned)
 
@@ -89,7 +66,7 @@ class TestEnvCreate:
 
     def test_existing_other_request(self, invoke: Invoker, fake_basedir: Path) -> None:
         """Only the pinned request is compared, not what it resolves to"""
-        first = report(invoke("env", "create", "--json"))
+        first = json_report(invoke("env", "create", "--json"))
 
         result = invoke("env", "create", "--python", first["python"])
 
@@ -100,7 +77,7 @@ class TestEnvCreate:
         """A folder that is no complete environment still fails without --force"""
         (fake_basedir / "broken").mkdir(parents=True)
 
-        data = report(invoke("env", "create", "broken", "--json"), exit_code=1)
+        data = json_report(invoke("env", "create", "broken", "--json"), exit_code=1)
 
         assert data["created"] is False
         assert data["python"] is None
@@ -114,22 +91,22 @@ class TestProtect:
         venv = str(synced_project.venv_path)
 
         # the venv is protected after every change: nothing to do
-        data = report(invoke("protect", "--json"))
+        data = json_report(invoke("protect", "--json"))
         assert data["command"] == "protect"
         assert (data["changed"], data["protected"], data["path"]) == (False, True, venv)
         assert (data["state"], data["repair"]) == (None, None)
 
-        data = report(invoke("unprotect", "--json"))
+        data = json_report(invoke("unprotect", "--json"))
         assert (data["changed"], data["protected"], data["path"]) == (True, False, venv)
         assert (data["state"], data["repair"]) == ("post-chmod", None)
 
         # already unprotected
-        data = report(invoke("unprotect", "--json"))
+        data = json_report(invoke("unprotect", "--json"))
         assert (data["changed"], data["protected"]) == (False, False)
         assert data["state"] == "post-chmod"
 
         # nothing was changed in the meantime, so nothing is repaired
-        data = report(invoke("protect", "--json"))
+        data = json_report(invoke("protect", "--json"))
         assert (data["changed"], data["protected"], data["state"]) == (True, True, None)
         assert data["repair"] == {
             "mode": "fast",
@@ -139,12 +116,12 @@ class TestProtect:
         }
 
     def test_repair(self, invoke: Invoker, synced_project: UVRevProject) -> None:
-        report(invoke("unprotect", "--json"))
+        json_report(invoke("unprotect", "--json"))
         sample_module(synced_project).write_text("print('hotfix')")
         extra = synced_project.site_packages[0] / "extra.py"
         extra.write_text("")
 
-        data = report(invoke("protect", "--json"))
+        data = json_report(invoke("protect", "--json"))
 
         assert data["repair"] == {
             "mode": "fast",
@@ -161,7 +138,7 @@ class TestProtect:
     ) -> None:
         monkeypatch.setenv("UVREV_CHMOD_COMMAND", "uvrev-test-missing-chmod")
 
-        data = report(invoke("protect", "--json"), exit_code=1)
+        data = json_report(invoke("protect", "--json"), exit_code=1)
 
         assert data["changed"] is False
         assert data["protected"] is None
@@ -171,7 +148,7 @@ class TestProtect:
 
 class TestVerify:
     def test_fine(self, invoke: Invoker, synced_project: UVRevProject) -> None:
-        data = report(invoke("verify", "--json"))
+        data = json_report(invoke("verify", "--json"))
 
         assert data["command"] == "verify"
         assert data["options"] == {"fix": False}
@@ -192,7 +169,7 @@ class TestVerify:
 
         result = invoke("verify", "--json")
 
-        data = report(result, exit_code=1)
+        data = json_report(result, exit_code=1)
         assert data["problems"] == data["remaining_problems"] == [modified]
         assert data["fixed"] is False
         assert data["error_message"] == (
@@ -201,7 +178,7 @@ class TestVerify:
         # the problems are logged as well
         assert "simple.py (sampleproject): modified" in result.stderr
 
-        data = report(invoke("verify", "--fix", "--json"))
+        data = json_report(invoke("verify", "--fix", "--json"))
 
         assert data["options"] == {"fix": True}
         assert data["problems"] == [modified]
@@ -209,7 +186,7 @@ class TestVerify:
         assert data["fixed"] is True
 
         # nothing left to fix
-        data = report(invoke("verify", "--fix", "--json"))
+        data = json_report(invoke("verify", "--fix", "--json"))
         assert data["problems"] == []
         assert data["fixed"] is False
 
@@ -219,7 +196,7 @@ class TestVerify:
         extra = synced_project.site_packages[0] / "extra.py"
         extra.write_text("")
 
-        data = report(invoke("verify", "--fix", "--json"))
+        data = json_report(invoke("verify", "--fix", "--json"))
 
         untracked = {
             "kind": "untracked",
@@ -241,7 +218,7 @@ class TestVerify:
 
         result = CliRunner().invoke(cli, ("verify", "--fix", "--json"), obj=services)
 
-        data = report(result, exit_code=1)
+        data = json_report(result, exit_code=1)
         assert data["error_message"] == "1 problem(s) could not be fixed"
         assert len(data["remaining_problems"]) == 1
         assert data["fixed"] is False
@@ -256,7 +233,7 @@ class TestVerify:
 
         result = CliRunner().invoke(cli, ("verify", "--json"), obj=services)
 
-        data = report(result, exit_code=1)
+        data = json_report(result, exit_code=1)
         assert data["error_message"] == "uv failed"
         assert data["problems"] == data["remaining_problems"] == []
 

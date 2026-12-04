@@ -1,11 +1,9 @@
 """uvrev add NAME means "any version": it replaces an existing constraint"""
 
-import json
 from typing import Any
 
 import pytest
-from click.testing import Result
-from conftest import Invoker, uncommitted
+from conftest import Invoker, json_report, uncommitted
 
 from uvrev.commands import git, uv
 from uvrev.io import read_pyproject, write_pyproject
@@ -23,12 +21,6 @@ def project(project: UVRevProject, invoke: Invoker) -> UVRevProject:
 def dependencies(project: UVRevProject) -> list[str]:
     data: Any = read_pyproject(project)
     return list(data["project"]["dependencies"])
-
-
-def report(result: Result) -> dict[str, Any]:
-    assert result.exit_code == 0, result.output
-    data: dict[str, Any] = json.loads(result.stdout)
-    return data
 
 
 @pytest.mark.parametrize(
@@ -56,12 +48,12 @@ def test_any_version(requirement: str, expected: str) -> None:
 
 
 def test_pin_then_bare_drops_pin(invoke: Invoker, project: UVRevProject) -> None:
-    assert report(invoke("add", "six==1.15.0", "--json"))["revision"] == 1
+    assert json_report(invoke("add", "six==1.15.0", "--json"))["revision"] == 1
     assert dependencies(project) == ["six==1.15.0"]
 
     result = invoke("add", "six", "--json")
 
-    data = report(result)
+    data = json_report(result)
     assert "uv add --raw 'six>=0'" in result.stderr
     assert dependencies(project) == ["six>=0"]
     assert data["revision"] == 2
@@ -73,21 +65,21 @@ def test_pin_then_bare_drops_pin(invoke: Invoker, project: UVRevProject) -> None
     message = git("log", "-1", "--format=%B", project=project, capture_output=True)
     assert "^six==1.15.0 → six\n" in message
 
-    data = report(invoke("upgrade", "six", "--json"))
+    data = json_report(invoke("upgrade", "six", "--json"))
     assert data["changes"]["updated"] == ["six"]
 
 
 def test_repeated_is_noop(invoke: Invoker, project: UVRevProject) -> None:
-    assert report(invoke("add", "six", "--json"))["revision"] == 1
+    assert json_report(invoke("add", "six", "--json"))["revision"] == 1
 
-    data = report(invoke("add", "six", "--json"))
+    data = json_report(invoke("add", "six", "--json"))
 
     assert data["revision"] == data["previous_revision"] == 1
     assert data["all_changed_dependencies"] == []
 
 
 def test_extras_and_markers_kept(invoke: Invoker, project: UVRevProject) -> None:
-    data = report(
+    data = json_report(
         invoke("add", "httpie[socks]", "six; python_version > '3.0'", "--json")
     )
 
@@ -101,7 +93,7 @@ def test_extras_and_markers_kept(invoke: Invoker, project: UVRevProject) -> None
 
 def test_existing_bare_dependency(invoke: Invoker, project: UVRevProject) -> None:
     """Environments of older versions store bare names: no revision for six -> six>=0"""
-    assert report(invoke("add", "six", "--json"))["revision"] == 1
+    assert json_report(invoke("add", "six", "--json"))["revision"] == 1
     data: Any = read_pyproject(project)
     data["project"]["dependencies"] = ["six"]
     write_pyproject(project, data)
@@ -112,7 +104,7 @@ def test_existing_bare_dependency(invoke: Invoker, project: UVRevProject) -> Non
 
     result = invoke("add", "six", "--json")
 
-    data = report(result)
+    data = json_report(result)
     assert data["revision"] == data["previous_revision"]
     assert data["all_changed_dependencies"] == []
     # the files are kept as committed, nothing is left uncommitted

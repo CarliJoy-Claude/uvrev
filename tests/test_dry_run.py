@@ -1,23 +1,15 @@
 """--dry-run reports what a command would change without touching anything"""
 
-import json
 from pathlib import Path
 from typing import Any
 
 from click.testing import Result
-from conftest import Invoker, permissions, uncommitted
+from conftest import NO_CHANGES, Invoker, json_report, permissions, uncommitted
 
 from uvrev import operations, revisions
 from uvrev.commands import git
 from uvrev.interpreter import preview_python
 from uvrev.types import UVRevProject
-
-NO_CHANGES: dict[str, list[str]] = {
-    "added": [],
-    "updated": [],
-    "downgraded": [],
-    "removed": [],
-}
 
 
 def snapshot(upgradeable_project: UVRevProject) -> dict[str, Any]:
@@ -38,9 +30,7 @@ def snapshot(upgradeable_project: UVRevProject) -> dict[str, Any]:
 
 
 def report(result: Result) -> dict[str, Any]:
-    assert result.exit_code == 0, result.output
-    data: dict[str, Any] = json.loads(result.stdout)
-    assert data["status"] == "success"
+    data = json_report(result)
     assert data["options"]["dry_run"] is True
     # no revision is created
     assert data["revision"] == data["previous_revision"]
@@ -67,7 +57,7 @@ class TestUpgrade:
         assert snapshot(upgradeable_project) == before
 
         # the real command changes exactly that
-        real = json.loads(invoke("upgrade", "--json").stdout)
+        real = json_report(invoke("upgrade", "--json"))
         assert real["options"] == {"python": None, "dry_run": False}
         assert real["revision"] == 2
         for field in ("changes", "versions", "dependency_changes"):
@@ -157,9 +147,7 @@ class TestAdd:
 
         result = invoke("add", "uvrev-does-not-exist", "--dry-run", "--json")
 
-        assert result.exit_code == 1
-        data = json.loads(result.stdout)
-        assert data["status"] == "error"
+        data = json_report(result, exit_code=1)
         assert data["options"]["dry_run"] is True
         assert snapshot(upgradeable_project) == before
 
@@ -223,8 +211,7 @@ class TestRestore:
 
         result = invoke("restore", "1", "--dry-run", "--json")
 
-        assert result.exit_code == 1
-        assert json.loads(result.stdout)["status"] == "error"
+        json_report(result, exit_code=1)
         assert "uv lock --check" in result.stderr
         assert snapshot(upgradeable_project) == before
 
@@ -235,9 +222,7 @@ class TestRestore:
 
         result = invoke("restore", "99", "--dry-run", "--json")
 
-        assert result.exit_code == 1
-        data = json.loads(result.stdout)
-        assert data["status"] == "error"
+        data = json_report(result, exit_code=1)
         assert data["error_message"] == "Revision 99 does not exist"
         assert snapshot(upgradeable_project) == before
 

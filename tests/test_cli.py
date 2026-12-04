@@ -1,4 +1,3 @@
-import json
 import os
 import platform
 import sys
@@ -9,7 +8,14 @@ from typing import Any
 
 import pytest
 from click.testing import Result
-from conftest import Invoker, create_fake_env, uncommitted, writable_paths
+from conftest import (
+    NO_CHANGES,
+    Invoker,
+    create_fake_env,
+    json_report,
+    uncommitted,
+    writable_paths,
+)
 from packaging.utils import canonicalize_name
 from packaging.version import Version
 
@@ -22,10 +28,9 @@ from uvrev.settings import Settings
 from uvrev.types import Runner, UVRevProject
 
 
-def parse_report(result: Result) -> dict[str, Any]:
-    """Parse the JSON report, ensuring nothing else was written to stdout"""
-    report: dict[str, Any] = json.loads(result.stdout)
-    assert report["schema_version"] == 2
+def parse_report(result: Result, exit_code: int = 0) -> dict[str, Any]:
+    """Parse the report of a change (see json_report)"""
+    report = json_report(result, exit_code)
     # the flat list is the union of all detailed changes
     for changes, all_changed in (
         ("changes", "all_changed_packages"),
@@ -36,14 +41,6 @@ def parse_report(result: Result) -> dict[str, Any]:
             == (report[all_changed])
         )
     return report
-
-
-NO_CHANGES: dict[str, list[str]] = {
-    "added": [],
-    "updated": [],
-    "downgraded": [],
-    "removed": [],
-}
 
 
 class TestCLIDefinition:
@@ -325,7 +322,6 @@ class TestEnvironments:
         monkeypatch.setenv(constants.PYTHON_VERSIONS_SUPPORTED_ENV, f"3.0, {pinned}")
         result = invoke("add", "peppercorn", "--json")
 
-        assert result.exit_code == 0, result.output
         report = parse_report(result)
         assert report["revision"] == 2
         assert report["environments"] == {
@@ -430,7 +426,6 @@ class TestSync:
         # logs are still shown, but on stderr
         assert "uv sync --frozen" in result.stderr
         report = parse_report(result)
-        assert report["status"] == "success"
         assert report["command"] == "sync"
         assert report["arguments"] == []
         assert report["revision"] == report["previous_revision"] == 1
@@ -451,7 +446,6 @@ class TestSync:
         # Syncing again does not change anything
         result = invoke("sync", "--json")
 
-        assert result.exit_code == 0
         report = parse_report(result)
         assert report["revision"] == 1
         assert report["changes"] == NO_CHANGES
@@ -463,9 +457,7 @@ class TestSync:
 
         result = invoke("sync", "--json")
 
-        assert result.exit_code == 1
-        report = parse_report(result)
-        assert report["status"] == "error"
+        report = parse_report(result, exit_code=1)
         assert report["revision"] is None
         assert "uv sync --frozen" in report["error_message"]
         assert report["all_changed_packages"] == []
@@ -588,7 +580,6 @@ class TestUpgrade:
     ) -> None:
         result = invoke("upgrade", "--json")
 
-        assert result.exit_code == 0
         report = parse_report(result)
         assert report["command"] == "upgrade"
         assert report["previous_revision"] == 1
@@ -620,7 +611,6 @@ class TestUpgrade:
 
         result = invoke("add", "sampleproject==3.0.0", "--json")
 
-        assert result.exit_code == 0, result.output
         report = parse_report(result)
         assert report["changes"]["downgraded"] == ["sampleproject"]
         assert "sampleproject" not in report["changes"]["updated"]
@@ -680,7 +670,6 @@ class TestAddUpgradeAll:
         """Without --upgrade-all the other packages keep their version"""
         result = invoke("add", "peppercorn", "--json")
 
-        assert result.exit_code == 0
         report = parse_report(result)
         assert report["options"] == {
             "upgrade_all": False,
@@ -696,9 +685,7 @@ class TestAddUpgradeAll:
         """The error report contains the options as well"""
         result = invoke("add", "--upgrade-all", "uvrev-does-not-exist", "--json")
 
-        assert result.exit_code == 1
-        report = parse_report(result)
-        assert report["status"] == "error"
+        report = parse_report(result, exit_code=1)
         assert report["options"] == {
             "upgrade_all": True,
             "python": None,
@@ -771,10 +758,7 @@ def step_remove(invoke: Invoker, project: UVRevProject) -> None:
 def step_remove_failing(invoke: Invoker, project: UVRevProject) -> None:
     """Removing a package that is no dependency fails without a revision"""
     result = invoke("remove", "not-installed", "--json")
-    assert result.exit_code == 1
-
-    report = parse_report(result)
-    assert report["status"] == "error"
+    report = parse_report(result, exit_code=1)
     assert report["command"] == "remove"
     assert report["revision"] == report["previous_revision"] == 2
     assert "uv remove not-installed" in report["error_message"]
@@ -803,10 +787,7 @@ def step_restore_failing(invoke: Invoker, project: UVRevProject) -> None:
 def step_restore_failing_json(invoke: Invoker, project: UVRevProject) -> None:
     """Restoring a revision that does not exist is reported in JSON"""
     result = invoke("restore", "10", "--json")
-    assert result.exit_code == 1
-
-    report = parse_report(result)
-    assert report["status"] == "error"
+    report = parse_report(result, exit_code=1)
     assert report["arguments"] == ["10"]
     assert report["revision"] == 3
     assert report["error_message"] == "Revision 10 does not exist"
@@ -821,8 +802,6 @@ def step_history(invoke: Invoker, project: UVRevProject) -> None:
 def step_add_transitive_json(invoke: Invoker, project: UVRevProject) -> None:
     """Adding an already locked transitive package only changes the dependencies"""
     result = invoke("add", "peppercorn", "--json")
-    assert result.exit_code == 0
-
     report = parse_report(result)
     assert report["previous_revision"] == 3
     assert report["revision"] == 4
@@ -902,7 +881,6 @@ class TestRemoveIgnoreMissing:
         assert "Nothing to remove" in result.stderr
         assert "uv remove" not in result.stderr
         report = parse_report(result)
-        assert report["status"] == "success"
         assert report["revision"] == report["previous_revision"] == 1
         assert report["all_changed_dependencies"] == []
 

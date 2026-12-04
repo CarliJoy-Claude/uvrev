@@ -1,6 +1,5 @@
 """Tests for tracking and changing the Python version of an environment"""
 
-import json
 import shutil
 import subprocess
 from pathlib import Path
@@ -8,7 +7,7 @@ from typing import Any
 
 import pytest
 from click.testing import CliRunner, Result
-from conftest import uncommitted
+from conftest import json_report, uncommitted
 
 import uvrev.cli
 from uvrev import constants, environment, operations, revisions
@@ -101,8 +100,7 @@ class TestPythonLock:
 
         result = invoke("upgrade", "--json")
 
-        assert result.exit_code == 0
-        report: dict[str, Any] = json.loads(result.stdout)
+        report = json_report(result)
         assert report["revision"] == 1
         assert report["all_changed_packages"] == []
         assert report["python"] == {"old": "3.0.0", "new": python_version(project)}
@@ -140,8 +138,7 @@ class TestPythonLock:
 
         result = invoke("sync", "--json")
 
-        assert result.exit_code == 0
-        report: dict[str, Any] = json.loads(result.stdout)
+        report = json_report(result)
         assert report["python"] == {"old": None, "new": python_version(project)}
 
     def test_uv_python_ignored(
@@ -195,8 +192,7 @@ class TestUpgradePython:
         """uv decides what a valid request is, its failure is reported"""
         result = invoke("upgrade-python", "nonsense", "--json")
 
-        assert result.exit_code == 1
-        report: dict[str, Any] = json.loads(result.stdout)
+        report = json_report(result, exit_code=1)
         assert "uv python pin nonsense" in report["error_message"]
         assert uncommitted(project) == ""
 
@@ -222,8 +218,7 @@ class TestUpgradePython:
 
         result = invoke("upgrade-python", request, "--json")
 
-        assert result.exit_code == 0, result.output
-        report: dict[str, Any] = json.loads(result.stdout)
+        report = json_report(result)
         assert report["arguments"] == [request]
         assert report["revision"] == 1
         # the request as stored by uv, the interpreter is the same
@@ -239,7 +234,7 @@ class TestUpgradePython:
 
         assert result.exit_code == 0
         assert "already used" in result.stderr
-        report: dict[str, Any] = json.loads(result.stdout)
+        report: dict[str, Any] = json_report(result)
         assert report["revision"] == report["previous_revision"] == 0
         assert report["python"] is None
         assert report["python_request"] is None
@@ -276,9 +271,7 @@ class TestUpgradePython:
 
         result = invoke("upgrade-python", "3.99", "--json")
 
-        assert result.exit_code == 1
-        report: dict[str, Any] = json.loads(result.stdout)
-        assert report["status"] == "error"
+        report = json_report(result, exit_code=1)
         assert report["revision"] == 0
         assert uncommitted(project) == ""
         assert python_version(project).startswith(f"{pinned(project)}.")
@@ -301,9 +294,7 @@ class TestUpgradePython:
 
         result = invoke("restore", "1", "--json")
 
-        assert result.exit_code == 1
-        report: dict[str, Any] = json.loads(result.stdout)
-        assert report["status"] == "error"
+        report = json_report(result, exit_code=1)
         assert report["revision"] == 2
         assert uncommitted(project) == ""
         assert pinned(project) == current
@@ -320,8 +311,7 @@ class TestUpgradePython:
 
         result = invoke("upgrade-python", "-e", "two", version, "--json")
 
-        assert result.exit_code == 0, result.output
-        report: dict[str, Any] = json.loads(result.stdout)
+        report = json_report(result)
         new_python = python_version(project)
         assert new_python.startswith(f"{version}.")
         assert report["revision"] == 1
@@ -341,8 +331,7 @@ class TestUpgradePython:
         # the requested Python version is restored as well
         result = invoke("restore", "-e", "two", "0", "--json")
 
-        assert result.exit_code == 0, result.output
-        report = json.loads(result.stdout)
+        report = json_report(result)
         assert report["python"] == {"old": new_python, "new": old_python}
         assert python_version(project) == old_python
         assert pinned(project) == old_pinned
@@ -368,8 +357,7 @@ class TestUpgradePython:
 
         result = invoke("upgrade-python", "-e", "two", old, "--json")
 
-        assert result.exit_code == 1
-        report: dict[str, Any] = json.loads(result.stdout)
+        report = json_report(result, exit_code=1)
         assert "uv python pin" in report["error_message"]
         assert pinned(project) == new
         assert uncommitted(project) == ""
@@ -387,7 +375,7 @@ class TestAddPython:
         pin = result.stderr.index(f"uv python pin {current}")
         assert pin < result.stderr.index("uv add --raw 'peppercorn>=0'")
         assert "uv add --raw --python" not in result.stderr
-        report: dict[str, Any] = json.loads(result.stdout)
+        report: dict[str, Any] = json_report(result)
         assert report["options"] == {
             "upgrade_all": False,
             "python": current,
@@ -414,7 +402,7 @@ class TestAddPython:
 
         assert result.exit_code == 0, result.output
         assert f"uv python pin {new}" in result.stderr
-        report: dict[str, Any] = json.loads(result.stdout)
+        report: dict[str, Any] = json_report(result)
         assert report["options"] == {
             "upgrade_all": False,
             "python": new,
@@ -458,7 +446,7 @@ class TestUpgradeWithPython:
         assert result.exit_code == 0, result.output
         pin = result.stderr.index(f"uv python pin {current}")
         assert pin < result.stderr.index("uv sync --upgrade")
-        report: dict[str, Any] = json.loads(result.stdout)
+        report: dict[str, Any] = json_report(result)
         assert report["options"] == {"python": current, "dry_run": False}
         assert report["changes"]["updated"] == ["peppercorn", "sampleproject"]
         assert report["python"] is None
@@ -471,8 +459,7 @@ class TestUpgradeWithPython:
 
         result = invoke("upgrade", "peppercorn", "--python", exact, "--json")
 
-        assert result.exit_code == 0, result.output
-        report: dict[str, Any] = json.loads(result.stdout)
+        report = json_report(result)
         assert report["arguments"] == ["peppercorn"]
         assert report["all_changed_packages"] == ["peppercorn"]
         assert report["python_request"]["new"] == exact
@@ -485,8 +472,7 @@ class TestUpgradeWithPython:
 
         result = invoke("upgrade", "--python", exact, "--dry-run", "--json")
 
-        assert result.exit_code == 0, result.output
-        report: dict[str, Any] = json.loads(result.stdout)
+        report = json_report(result)
         assert report["options"] == {"python": exact, "dry_run": True}
         assert report["python_request"] == {"old": current, "new": exact}
         assert report["changes"]["updated"] == ["peppercorn", "sampleproject"]
@@ -514,8 +500,7 @@ class TestUpgradeWithPython:
 
         result = invoke("upgrade", "-e", "two", "--python", new, "--json")
 
-        assert result.exit_code == 0, result.output
-        report: dict[str, Any] = json.loads(result.stdout)
+        report = json_report(result)
         new_python = python_version(project)
         assert report["python"] == {"old": old_python, "new": new_python}
         assert report["python_request"] == {"old": old, "new": new}
@@ -546,7 +531,7 @@ class TestInterpreterPath:
 
         assert result.exit_code == 0, result.output
         assert f"uv python pin {interpreter}" in result.stderr
-        report: dict[str, Any] = json.loads(result.stdout)
+        report: dict[str, Any] = json_report(result)
         # the absolute path is pinned and reported
         assert report["arguments"] == [str(interpreter)]
         assert report["python_request"]["new"] == str(interpreter)
@@ -565,8 +550,7 @@ class TestInterpreterPath:
 
         result = invoke("upgrade", "--python", relative, "--dry-run", "--json")
 
-        assert result.exit_code == 0, result.output
-        report: dict[str, Any] = json.loads(result.stdout)
+        report = json_report(result)
         assert report["options"] == {"python": str(interpreter), "dry_run": True}
         assert report["python_request"] == {"old": current, "new": str(interpreter)}
         assert pinned(project) == current
@@ -576,8 +560,7 @@ class TestInterpreterPath:
 
         result = invoke("add", "--python", str(interpreter), "peppercorn", "--json")
 
-        assert result.exit_code == 0, result.output
-        report: dict[str, Any] = json.loads(result.stdout)
+        report = json_report(result)
         assert report["python_request"]["new"] == str(interpreter)
         assert pinned(project) == str(interpreter)
         subject = last_commit_message(project).splitlines()[0]
@@ -596,8 +579,7 @@ class TestInterpreterPath:
 
         result = invoke("upgrade-python", str(launcher), "--json")
 
-        assert result.exit_code == 0, result.output
-        report: dict[str, Any] = json.loads(result.stdout)
+        report = json_report(result)
         assert report["arguments"] == [str(interpreter)]
         assert pinned(project) == str(interpreter)
 
@@ -636,9 +618,7 @@ class TestInterpreterPath:
 
         result = invoke("upgrade-python", str(path), "--json")
 
-        assert result.exit_code == 1
-        report: dict[str, Any] = json.loads(result.stdout)
-        assert report["status"] == "error"
+        json_report(result, exit_code=1)
         assert pinned(project) == current
         assert uncommitted(project) == ""
 
@@ -656,8 +636,7 @@ class TestInterpreterPath:
             "env", "create", "byPath", "--python", str(interpreter), "--json"
         )
 
-        assert result.exit_code == 0, result.output
-        report: dict[str, Any] = json.loads(result.stdout)
+        report = json_report(result)
         assert report["python_request"] == str(interpreter)
         assert report["python"] == python_version(project)
         created = UVRevProject(fake_basedir / "byPath", Settings(), runner, timings)
@@ -678,8 +657,7 @@ class TestInterpreterPath:
 
         result = invoke("env", "create", "byRange", "--python", request, "--json")
 
-        assert result.exit_code == 0, result.output
-        report: dict[str, Any] = json.loads(result.stdout)
+        report = json_report(result)
         assert report["python_request"] == f">={major}.{minor}, <{major}.{minor + 1}"
 
         result = invoke("env", "create", "byRange", "--python", request)
