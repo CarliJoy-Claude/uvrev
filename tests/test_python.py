@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 from click.testing import CliRunner, Result
+from conftest import uncommitted
 
 import uvrev.cli
 from uvrev import constants, environment, operations, revisions
@@ -197,8 +198,7 @@ class TestUpgradePython:
         assert result.exit_code == 1
         report: dict[str, Any] = json.loads(result.stdout)
         assert "uv python pin nonsense" in report["error_message"]
-        status = git("status", "--porcelain", project=project, capture_output=True)
-        assert status == ""
+        assert uncommitted(project) == ""
 
     @pytest.mark.parametrize("kind", ["exact", "range", "implementation", "path"])
     def test_other_requests(self, project: UVRevProject, kind: str) -> None:
@@ -280,8 +280,7 @@ class TestUpgradePython:
         report: dict[str, Any] = json.loads(result.stdout)
         assert report["status"] == "error"
         assert report["revision"] == 0
-        status = git("status", "--porcelain", project=project, capture_output=True)
-        assert status == ""
+        assert uncommitted(project) == ""
         assert python_version(project).startswith(f"{pinned(project)}.")
 
     def test_restore_unavailable_version(
@@ -306,8 +305,7 @@ class TestUpgradePython:
         report: dict[str, Any] = json.loads(result.stdout)
         assert report["status"] == "error"
         assert report["revision"] == 2
-        status = git("status", "--porcelain", project=project, capture_output=True)
-        assert status == ""
+        assert uncommitted(project) == ""
         assert pinned(project) == current
         assert python_version(project) == python_before
 
@@ -374,8 +372,7 @@ class TestUpgradePython:
         report: dict[str, Any] = json.loads(result.stdout)
         assert "uv python pin" in report["error_message"]
         assert pinned(project) == new
-        status = git("status", "--porcelain", project=project, capture_output=True)
-        assert status == ""
+        assert uncommitted(project) == ""
 
 
 class TestAddPython:
@@ -446,8 +443,7 @@ class TestAddPython:
 
         assert result.exit_code == 1
         assert pinned(project) == new
-        status = git("status", "--porcelain", project=project, capture_output=True)
-        assert status == ""
+        assert uncommitted(project) == ""
 
 
 class TestUpgradeWithPython:
@@ -497,10 +493,7 @@ class TestUpgradeWithPython:
         assert report["revision"] == report["previous_revision"] == 1
         # nothing was changed
         assert pinned(upgradeable_project) == current
-        status = git(
-            "status", "--porcelain", project=upgradeable_project, capture_output=True
-        )
-        assert status == ""
+        assert uncommitted(upgradeable_project) == ""
 
     def test_invalid_request(self, upgradeable_project: UVRevProject) -> None:
         current = pinned(upgradeable_project)
@@ -509,10 +502,7 @@ class TestUpgradeWithPython:
 
         assert result.exit_code == 1
         assert pinned(upgradeable_project) == current
-        status = git(
-            "status", "--porcelain", project=upgradeable_project, capture_output=True
-        )
-        assert status == ""
+        assert uncommitted(upgradeable_project) == ""
 
     def test_other_python(
         self, fake_basedir: Path, runner: Runner, timings: TimingLog
@@ -650,8 +640,7 @@ class TestInterpreterPath:
         report: dict[str, Any] = json.loads(result.stdout)
         assert report["status"] == "error"
         assert pinned(project) == current
-        status = git("status", "--porcelain", project=project, capture_output=True)
-        assert status == ""
+        assert uncommitted(project) == ""
 
     def test_env_create_pins_path(
         self,
@@ -673,8 +662,7 @@ class TestInterpreterPath:
         assert report["python"] == python_version(project)
         created = UVRevProject(fake_basedir / "byPath", Settings(), runner, timings)
         assert pinned(created) == str(interpreter)
-        status = git("status", "--porcelain", project=created, capture_output=True)
-        assert status == ""
+        assert uncommitted(created) == ""
 
         # the same request again is no reason for a warning
         result = invoke("env", "create", "byPath", "--python", str(interpreter))

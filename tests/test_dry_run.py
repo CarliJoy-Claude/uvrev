@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from click.testing import Result
-from conftest import Invoker, permissions
+from conftest import Invoker, permissions, uncommitted
 
 from uvrev import operations, revisions
 from uvrev.commands import git
@@ -27,9 +27,7 @@ def snapshot(upgradeable_project: UVRevProject) -> dict[str, Any]:
             "rev-parse", "HEAD", project=upgradeable_project, capture_output=True
         ),
         "tags": git("tag", "--list", project=upgradeable_project, capture_output=True),
-        "status": git(
-            "status", "--porcelain", project=upgradeable_project, capture_output=True
-        ),
+        "status": uncommitted(upgradeable_project),
         "files": revisions.current_state(upgradeable_project),
         "installed": operations.list_venv_packages(upgradeable_project),
         "permissions": permissions(upgradeable_project.venv_path),

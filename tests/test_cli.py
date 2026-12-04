@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 from click.testing import Result
-from conftest import Invoker, create_fake_env, writable_paths
+from conftest import Invoker, create_fake_env, uncommitted, writable_paths
 from packaging.utils import canonicalize_name
 from packaging.version import Version
 
@@ -209,8 +209,7 @@ class TestEnvCreateIdempotent:
 
         assert project.created_marker_path.read_text().strip() == version("uvrev")
         # the marker is ignored by git
-        status = git("status", "--porcelain", project=project, capture_output=True)
-        assert status == ""
+        assert uncommitted(project) == ""
         # the initial revision is an annotated tag as well
         tag_type = git("cat-file", "-t", "rev_0", project=project, capture_output=True)
         assert tag_type.strip() == "tag"

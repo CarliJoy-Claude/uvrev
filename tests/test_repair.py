@@ -8,9 +8,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import SAMPLE, Invoker, sample_module, writable_paths
+from conftest import SAMPLE, Invoker, sample_module, uncommitted, writable_paths
 
-from uvrev.commands import TimingLog, git
+from uvrev.commands import TimingLog
 from uvrev.exceptions import SubprocessFailure
 from uvrev.marker import Marker, MarkerState, read_marker, write_marker
 from uvrev.protection import protect, unprotect, writable_venv
@@ -52,10 +52,7 @@ class TestUnprotect:
         assert max(ctimes(synced_project).values()) <= mark.stamp
         assert changed_since(synced_project, mark.stamp) == ()
         # the marker is ignored by git
-        status = git(
-            "status", "--porcelain", project=synced_project, capture_output=True
-        )
-        assert status == ""
+        assert uncommitted(synced_project) == ""
 
     def test_again_changes_nothing(self, unprotected: UVRevProject) -> None:
         """Neither the time nor the files, chmod would change their ctime"""

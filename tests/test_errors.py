@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 from click.testing import CliRunner, Result
-from conftest import Invoker
+from conftest import Invoker, uncommitted
 
 from uvrev.cli import cli
 from uvrev.commands import git, uv
@@ -112,10 +112,7 @@ class TestMissingCommand:
         assert "The 'uv' command was not found" in report["error_message"]
         assert report["revision"] == 1
         # nothing is left behind
-        status = git(
-            "status", "--porcelain", project=synced_project, capture_output=True
-        )
-        assert status == ""
+        assert uncommitted(synced_project) == ""
 
     def test_uv(
         self,

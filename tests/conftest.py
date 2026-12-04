@@ -13,7 +13,7 @@ from platformdirs import user_cache_path, user_data_path
 
 import uvrev.cli
 from uvrev import constants, environment, operations, revisions
-from uvrev.commands import SubprocessRunner, TimingLog
+from uvrev.commands import SubprocessRunner, TimingLog, git
 from uvrev.settings import Settings
 from uvrev.types import Runner, UVRevProject
 
@@ -250,3 +250,8 @@ def create_fake_env(path: Path, is_package: bool = False) -> None:
         (path / constants.PYPROJECT_FILE).touch()
     else:
         (path / constants.PYPROJECT_FILE).write_text("[tool.uv]\npackage = false\n")
+
+
+def uncommitted(project: UVRevProject) -> str:
+    """The changes in the folder of the project since the last commit (git status)"""
+    return git("status", "--porcelain", project=project, capture_output=True)

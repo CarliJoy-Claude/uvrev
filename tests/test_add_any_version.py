@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 from click.testing import Result
-from conftest import Invoker
+from conftest import Invoker, uncommitted
 
 from uvrev.commands import git, uv
 from uvrev.io import read_pyproject, write_pyproject
@@ -118,5 +118,5 @@ def test_existing_bare_dependency(invoke: Invoker, project: UVRevProject) -> Non
     # the files are kept as committed, nothing is left uncommitted
     assert dependencies(project) == ["six"]
     assert git("rev-parse", "HEAD", project=project, capture_output=True) == head
-    assert git("status", "--porcelain", project=project, capture_output=True) == ""
+    assert uncommitted(project) == ""
     assert parse_pyproject_deps(project.pyproject_path.read_text()) == {"six": None}
