@@ -42,7 +42,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - If `uv python list` fails while the settings are loaded, the error says to set
   `UVREV_PYTHON_VERSIONS_SUPPORTED` instead of showing a traceback.
 - JSON report of an unknown `--env`: `path` is where the environment would be, not a path relative
-  to the working directory.
+  to the working directory. git is no longer run in the missing folder to find its revision.
 - `uvrev env list` shows the environments sorted by name, not in the order of the filesystem.
 - The output of `uvrev remove` has no double space, the lines of `uvrev list` no trailing space.
 

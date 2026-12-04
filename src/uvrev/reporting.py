@@ -286,11 +286,14 @@ def not_fixed(problems: tuple[Problem, ...]) -> str:
 def change_error_report(ctx: click.Context, message: str) -> Report:
     """Report of a failed command that changes an environment"""
     project: UVRevProject = ctx.params["project"]
-    try:
-        revision: Revision | None = get_last_revision_number(project)
-    except (click.ClickException, OSError):
-        # broken or missing environment
-        revision = None
+    revision: Revision | None = None
+    # an unknown --env: no git command for a folder that does not exist
+    if project.project_path.is_dir():
+        try:
+            revision = get_last_revision_number(project)
+        except (click.ClickException, OSError):
+            # broken environment
+            revision = None
     return Report.from_error(
         report_command(ctx),
         report_arguments(ctx),

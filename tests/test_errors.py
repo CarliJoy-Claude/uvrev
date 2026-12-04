@@ -49,6 +49,8 @@ class TestUnknownEnvironment:
             "dry_run": False,
         }
         assert report["revision"] is None
+        # the environment does not exist: git is not asked for its revision
+        assert "git" not in result.stderr
 
     def test_path(
         self,
