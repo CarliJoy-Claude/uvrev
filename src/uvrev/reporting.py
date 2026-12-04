@@ -29,7 +29,7 @@ from .report import (
 )
 from .revisions import changelog_of, get_last_revision_number
 from .settings import Settings, load_settings
-from .terminal import fatal_error, success
+from .terminal import fatal_error, success, warning
 from .tool import ToolServices
 from .types import (
     ElapsedSeconds,
@@ -117,21 +117,36 @@ def get_settings_or_defaults(ctx: click.Context | None) -> Settings:
     try:
         return get_settings(ctx)
     except click.ClickException:
-        # no default of the versions: asking uv for them can be the failure
-        return Settings(python_versions_supported=())
+        return Settings()
 
 
 def load_valid_settings() -> Settings:
-    """Load the settings.
+    """Load the settings, warn about removed settings that are still set.
 
     Raises:
         click.ClickException: With a readable message, if they are invalid.
     """
     try:
-        return load_settings()
+        settings = load_settings()
     except TsError as e:
         details = "".join(f"\n  {sub}" for sub in getattr(e, "exceptions", ()))
         raise click.ClickException(f"Invalid settings: {e}{details}") from None
+    for name in settings.removed():
+        warning(removed_setting_message(name))
+    return settings
+
+
+def removed_setting_message(name: str) -> str:
+    """The warning about a removed setting that is still set
+
+    >>> print(removed_setting_message("python_versions_supported"))  # doctest: +ELLIPSIS
+    The setting python_versions_supported (UVREV_PYTHON_VERSIONS_SUPPORTED) was removed and is ignored: an environment ...
+    """
+    variable = f"{constants.APPNAME.upper()}_{name.upper()}"
+    return (
+        f"The setting {name} ({variable}) was removed and is ignored: "
+        f"{constants.REMOVED_SETTINGS[name]}. Remove it from the settings."
+    )
 
 
 class JsonReport(Protocol):

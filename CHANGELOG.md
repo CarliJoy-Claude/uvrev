@@ -13,8 +13,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - JSON reports: `timings` lists the time of every executed command, of longer steps
   (e.g. `check_files()` of `verify`) and of the whole command (`main()`).
   See the [README](README.md#json-output).
+- Setting `python_versions_extra` (`UVREV_PYTHON_VERSIONS_EXTRA`): more Python versions to resolve
+  the environments for, to prepare an upgrade of Python. The next `add`, `remove` or `upgrade`
+  resolves for them, so `uvrev upgrade-python` later finds packages that work with the new version.
+  They need no installed interpreter. See the [README](README.md#supported-environments).
 
 ### Changed
+
+- `tool.uv.environments` only holds the Python version of the environment (the interpreter its
+  `.python-version` selects) and the versions of `python_versions_extra`, no longer every Python
+  installed for uv: the resolution is faster and no longer fails for a Python the environment does
+  not use. Existing environments get the new markers with their next change (`add`, `remove`,
+  `upgrade`, `upgrade-python`). `add --python`, `upgrade --python` and `upgrade-python` resolve
+  for the new version.
 
 - Every command uvrev runs is shown on stderr with the time it took (`⮩ Executed in 2.4 seconds`),
   also the check of the Python version of a venv and the tool of `uvrev tool run`.
@@ -39,12 +50,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `uvrev verify` reports a missing file also if its `RECORD` entry has no hash.
 - `uvrev verify --fix --json`: `fixed` is only true if a problem that was found is repaired.
   New problems found after fixing counted as fixed.
-- If `uv python list` fails while the settings are loaded, the error says to set
-  `UVREV_PYTHON_VERSIONS_SUPPORTED` instead of showing a traceback.
 - JSON report of an unknown `--env`: `path` is where the environment would be, not a path relative
   to the working directory. git is no longer run in the missing folder to find its revision.
 - `uvrev env list` shows the environments sorted by name, not in the order of the filesystem.
 - The output of `uvrev remove` has no double space, the lines of `uvrev list` no trailing space.
+
+### Removed
+
+- Setting `python_versions_supported` (`UVREV_PYTHON_VERSIONS_SUPPORTED`), replaced by
+  `python_versions_extra`. A value that is still set is ignored with a warning, it is no error.
 
 ## [0.7.2] (2026-12-03)
 

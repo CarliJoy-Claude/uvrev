@@ -23,7 +23,7 @@ from packaging.version import Version
 from . import constants
 from .commands import git, uv
 from .exceptions import EnvironmentExistsError
-from .interpreter import update_python_lock
+from .interpreter import pinned_minor_version, update_python_lock
 from .io import exclude_from_git, read_pyproject, write_pyproject
 from .parser import (
     parse_uv_environments,
@@ -190,14 +190,15 @@ def mark_created(project: UVRevProject) -> None:
     project.created_marker_path.write_text(f"{package_version('uvrev')}\n")
 
 
-def supported_python_versions(
+def resolved_python_versions(
     project: UVRevProject, requires_python: str
 ) -> tuple[str, ...]:
     """Python versions (major.minor) the environment is resolved for.
 
-    Taken from the setting ``python_versions_supported`` (by default the Python
-    versions installed for uv). Only versions matching ``requires-python`` are
-    used, as uv rejects environments that don't.
+    The version of the interpreter the pinned request selects, and the versions
+    of the setting ``python_versions_extra`` (to prepare an upgrade of Python).
+    Only versions matching ``requires-python`` are used, as uv rejects
+    environments that don't.
 
     Args:
         project: Project with the settings.
@@ -207,7 +208,8 @@ def supported_python_versions(
         Sorted versions.
     """
     spec = SpecifierSet(requires_python)
-    versions = {Version(v) for v in project.settings.python_versions_supported}
+    wanted = {pinned_minor_version(project), *project.settings.python_versions_extra}
+    versions = {Version(v) for v in wanted}
     return tuple(str(v) for v in sorted(versions) if v in spec)
 
 
@@ -250,12 +252,13 @@ def environment_markers(
 def update_environments(project: UVRevProject) -> None:
     """Update ``tool.uv.environments`` in pyproject.toml, if needed.
 
-    Called before uv resolves, otherwise the resolution might fail.
-    If no Python version is supported, the setting is removed.
+    Called before uv resolves (and after the Python request is pinned),
+    otherwise the resolution might fail. If no Python version is left, the
+    setting is removed.
     """
     data = read_pyproject(project)
     requires_python = str(data.get("project", {}).get("requires-python", ""))
-    wanted = environment_markers(supported_python_versions(project, requires_python))
+    wanted = environment_markers(resolved_python_versions(project, requires_python))
     current = tuple(parse_uv_environments(tomlkit.dumps(data)))
     if current == wanted:
         return

@@ -7,11 +7,12 @@ from typing import Any, Protocol
 
 import pytest
 from conftest import invoke_cli, json_report, uncommitted
+from packaging.version import Version
 
 from uvrev import constants, environment, operations, revisions
 from uvrev.commands import TimingLog, git
 from uvrev.exceptions import SubprocessFailure
-from uvrev.interpreter import get_python_version
+from uvrev.interpreter import get_python_version, pinned_minor_version
 from uvrev.io import read_pyproject
 from uvrev.options import python_request_callback
 from uvrev.protection import unprotect
@@ -501,6 +502,34 @@ class TestUpgradeWithPython:
 def real_interpreter(project: UVRevProject) -> Path:
     """The interpreter the venv of the project links to"""
     return (project.venv_path / "bin" / "python").resolve()
+
+
+class TestPinnedMinorVersion:
+    """The Python version tool.uv.environments is resolved for"""
+
+    def test_version(self, project: UVRevProject) -> None:
+        """Taken from the request: no interpreter needed (uv would install it)"""
+        project.python_version_path.write_text("3.99.1\n")
+
+        assert pinned_minor_version(project) == "3.99"
+
+    @pytest.mark.parametrize("kind", ["range", "none"])
+    def test_found_by_uv(self, project: UVRevProject, kind: str) -> None:
+        """Other requests (or none) select an interpreter like uv sync does"""
+        exact = Version(python_version(project))
+        minor = f"{exact.major}.{exact.minor}"
+        if kind == "range":
+            project.python_version_path.write_text(f">={minor},<{minor}.99\n")
+        else:
+            project.python_version_path.unlink()
+
+        assert pinned_minor_version(project) == minor
+
+    def test_not_found(self, project: UVRevProject) -> None:
+        project.python_version_path.write_text(">=3.99\n")
+
+        with pytest.raises(SubprocessFailure, match="uv python find"):
+            pinned_minor_version(project)
 
 
 class TestInterpreterPath:

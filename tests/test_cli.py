@@ -261,16 +261,14 @@ class TestEnvironments:
         uv_table: Any = read_pyproject(proj)["tool"]["uv"]
         return list(uv_table.get("environments", []))
 
-    def test_created_with_installed(
-        self, invoke: Invoker, project: UVRevProject
-    ) -> None:
-        """Without setting, the installed versions matching requires-python"""
+    def test_created(self, invoke: Invoker, project: UVRevProject) -> None:
+        """Resolved for the pinned Python and the platform running uvrev"""
         assert invoke("env", "create").exit_code == 0
         pinned = project.python_version_path.read_text().strip()
 
         markers = self.environments(project)
-        assert markers
-        assert any(f"python_version == '{pinned}' and" in m for m in markers)
+        assert len(markers) == 1
+        assert markers[0].startswith(f"python_version == '{pinned}' and")
         assert all(
             f"sys_platform == '{sys.platform}'" in m
             and f"os_name == '{os.name}'" in m
@@ -283,45 +281,62 @@ class TestEnvironments:
             for m in markers
         )
 
-    def test_setting(
+    def test_extra_versions(
         self,
         invoke: Invoker,
         project: UVRevProject,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
+        """By default only the pinned Python, python_versions_extra prepares others"""
         assert invoke("env", "create").exit_code == 0
         pinned = project.python_version_path.read_text().strip()
-
-        # no supported version (3.0 is below requires-python):
-        # tool.uv.environments is removed
-        monkeypatch.setenv(constants.PYTHON_VERSIONS_SUPPORTED_ENV, "3.0")
-        report = parse_report(invoke("upgrade", "--json"))
-        assert report["revision"] == 1
-        assert report["environments"]["new"] == []
-        assert self.environments(project) == []
+        major, minor = map(int, pinned.split("."))
+        # not installed: the resolution needs no interpreter
+        upcoming = f"{major}.{minor + 1}"
+        assert self.environments(project) == list(
+            environment.environment_markers((pinned,))
+        )
 
         # versions below requires-python are not used
-        monkeypatch.setenv(constants.PYTHON_VERSIONS_SUPPORTED_ENV, f"3.0, {pinned}")
+        monkeypatch.setenv(constants.PYTHON_VERSIONS_EXTRA_ENV, f"3.0, {upcoming}")
         result = invoke("add", "peppercorn", "--json")
 
         report = parse_report(result)
-        assert report["revision"] == 2
+        assert report["revision"] == 1
+        prepared = list(environment.environment_markers((pinned, upcoming)))
         assert report["environments"] == {
-            "old": [],
-            "new": list(environment.environment_markers((pinned,))),
+            "old": list(environment.environment_markers((pinned,))),
+            "new": prepared,
         }
-        assert self.environments(project) == report["environments"]["new"]
+        assert self.environments(project) == prepared
         message = git("log", "-1", "--format=%B", project=project, capture_output=True)
         assert "Environments:" in message
 
         # nothing to update anymore
         report = parse_report(invoke("remove", "peppercorn", "--json"))
-        assert report["revision"] == 3
+        assert report["revision"] == 2
         assert report["environments"] is None
+
+        # without the setting, the next change resolves for the pinned Python only
+        monkeypatch.delenv(constants.PYTHON_VERSIONS_EXTRA_ENV)
+        report = parse_report(invoke("upgrade", "--json"))
+        assert report["revision"] == 3
+        assert report["environments"]["new"] == list(
+            environment.environment_markers((pinned,))
+        )
 
         # sync and restore don't update the environments
         assert invoke("sync").exit_code == 0
         assert invoke("restore", "1").exit_code == 0
+        assert self.environments(project) == prepared
+
+    def test_no_version_left(self, invoke: Invoker, project: UVRevProject) -> None:
+        """If no version matches requires-python, tool.uv.environments is removed"""
+        assert invoke("env", "create").exit_code == 0
+        project.python_version_path.write_text("3.0\n")
+
+        environment.update_environments(project)
+
         assert self.environments(project) == []
 
     def test_invalid_setting(
@@ -330,12 +345,12 @@ class TestEnvironments:
         upgradeable_project: UVRevProject,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        monkeypatch.setenv(constants.PYTHON_VERSIONS_SUPPORTED_ENV, "3.12,abc")
+        monkeypatch.setenv(constants.PYTHON_VERSIONS_EXTRA_ENV, "3.12,abc")
 
         result = invoke("upgrade")
 
         assert result.exit_code == 1
-        assert constants.PYTHON_VERSIONS_SUPPORTED_ENV in result.output
+        assert constants.PYTHON_VERSIONS_EXTRA_ENV in result.output
 
 
 class TestEnvList:

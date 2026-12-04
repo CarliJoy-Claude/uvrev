@@ -102,8 +102,18 @@ MAIN_TIMING: Final[str] = "main()"
 # --- settings.py
 APPNAME: Final[str] = "uvrev"
 CONFIG_FILE_NAME: Final[str] = "config.toml"
-# environment variable of the setting ``python_versions_supported``
-PYTHON_VERSIONS_SUPPORTED_ENV: Final[str] = "UVREV_PYTHON_VERSIONS_SUPPORTED"
+# environment variable of the setting ``python_versions_extra``
+PYTHON_VERSIONS_EXTRA_ENV: Final[str] = "UVREV_PYTHON_VERSIONS_EXTRA"
+# settings that are no longer used: what to do instead, shown if one is set
+REMOVED_SETTINGS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "python_versions_supported": (
+            "an environment is resolved for the Python version of its interpreter; "
+            "to prepare an upgrade of Python, add the new version to the setting "
+            f"python_versions_extra ({PYTHON_VERSIONS_EXTRA_ENV})"
+        ),
+    }
+)
 PYTHON_MINOR_VERSION: Final[re.Pattern[str]] = re.compile(r"\d+\.\d+")
 
 # --- tool.py

@@ -10,7 +10,7 @@ Pinning a request is a step of a change (``operations.py``).
 import subprocess
 from pathlib import Path
 
-from packaging.version import Version
+from packaging.version import InvalidVersion, Version
 
 from . import constants
 from .commands import execute, uv
@@ -104,6 +104,45 @@ def python_request(project: UVRevProject) -> str | None:
     if not project.python_version_path.is_file():
         return None
     return project.python_version_path.read_text().strip() or None
+
+
+def pinned_minor_version(project: UVRevProject) -> str:
+    """The minor version (e.g. "3.14") of the interpreter the pinned request selects.
+
+    A request that is a version gives it directly, also if the interpreter
+    is not installed yet (uv installs it with the next sync). Any other
+    request (a range, an implementation, a path, or none pinned) is resolved
+    by uv in the folder of the environment, like the following uv commands.
+
+    Raises:
+        SubprocessFailure: If uv finds no interpreter for the request.
+    """
+    request = python_request(project)
+    if request is not None:
+        version = minor_version(request)
+        if version is not None:
+            return version
+    found = Version(
+        uv("python", "find", "--show-version", project=project, capture_output=True)
+    )
+    return f"{found.major}.{found.minor}"
+
+
+def minor_version(request: str) -> str | None:
+    """The minor version of a request that is a version, None for other requests
+
+    >>> minor_version("3.14"), minor_version("3.14.1"), minor_version("3.15.0a1")
+    ('3.14', '3.14', '3.15')
+    >>> minor_version("3"), minor_version(">=3.12"), minor_version("pypy@3.11")
+    (None, None, None)
+    """
+    try:
+        version = Version(request)
+    except InvalidVersion:
+        return None
+    if len(version.release) < 2:  # noqa: PLR2004 - major.minor
+        return None
+    return f"{version.major}.{version.minor}"
 
 
 def python_message(

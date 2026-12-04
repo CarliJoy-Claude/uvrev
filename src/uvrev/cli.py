@@ -677,7 +677,9 @@ def settings() -> None:
     click.echo(f"# {constants.config_file()} (and files in UVREV_SETTINGS)")
     click.echo("[uvrev]")
     for name, value in vars(get_settings(click.get_current_context())).items():
-        click.echo(f"{name} = {toml_value(value)}")
+        # removed settings are ignored (a warning names them, if they are set)
+        if name not in constants.REMOVED_SETTINGS:
+            click.echo(f"{name} = {toml_value(value)}")
 
 
 def toml_value(value: object) -> str:

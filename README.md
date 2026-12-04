@@ -213,15 +213,19 @@ protect_mode = "a-w"
 unprotect_mode = "u+w"
 # Compile bytecode on install, a protected .venv can not cache it later
 compile_bytecode = true
-# Python versions (major.minor) the environments are resolved for,
-# by default the Python versions installed for uv (see Supported Environments)
-python_versions_supported = ["3.12", "3.14"]
+# Python versions (major.minor) the environments are resolved for as well,
+# besides the version of their interpreter: to prepare an upgrade of Python
+# (see Supported Environments)
+python_versions_extra = ["3.14"]
 # Run `uvrev verify --fix` after every change of an environment
 verify_after_change = false
 ```
 
 Each setting can be overridden by an environment variable, e.g. `UVREV_PROTECT=false`
-or `UVREV_PYTHON_VERSIONS_SUPPORTED=3.12:3.14` (`3.12,3.14` works as well).
+or `UVREV_PYTHON_VERSIONS_EXTRA=3.13:3.14` (`3.13,3.14` works as well).
+
+A removed setting that is still set is ignored with a warning that names its replacement:
+`python_versions_supported` was replaced by `python_versions_extra` in 0.8.
 
 ### Folders
 
@@ -508,8 +512,8 @@ Without it, uv chooses its default interpreter and pins its minor version.
 
 ### Supported Environments
 
-uvrev resolves the packages only for the current platform and the supported Python versions,
-by setting [`tool.uv.environments`](https://docs.astral.sh/uv/concepts/resolution/#limited-resolution-environments) in `pyproject.toml`:
+uvrev resolves the packages only for the current platform and the Python version of the environment
+(plus the versions of `python_versions_extra`), by setting [`tool.uv.environments`](https://docs.astral.sh/uv/concepts/resolution/#limited-resolution-environments) in `pyproject.toml`:
 
 ```toml
 [tool.uv]
@@ -525,9 +529,11 @@ environments = [
   (see the note in [Python Version](#python-version)).
 - All markers of an entry are combined with `and`: separate entries would allow every platform
   that matches only one of them.
-- The Python versions are taken from the setting `python_versions_supported`
-  (environment variable `UVREV_PYTHON_VERSIONS_SUPPORTED`, see [Settings](#settings)).
-  If it is not set, the Python versions installed for uv are used (`uv python list --only-installed`).
+- The Python version is the one of the interpreter the pinned request (`.python-version`) selects:
+  a version is taken as it is (e.g. `3.14` or `3.14.1`, also if it is not installed yet),
+  any other request (a range, an implementation, a path) is found with `uv python find --show-version`.
+- The versions of the setting `python_versions_extra` (environment variable
+  `UVREV_PYTHON_VERSIONS_EXTRA`, see [Settings](#settings)) are added. They need no installed interpreter.
 - Only versions matching `requires-python` are used, as uv rejects the others.
   If no version is left, `tool.uv.environments` is removed.
 
@@ -535,8 +541,14 @@ environments = [
 The change is part of the new revision (`Environments` in the changelog, `environments` in the JSON report).
 `sync` and `restore` don't change it, so a restored revision is resolved exactly as before.
 
-The pinned Python version must be one of the supported versions, otherwise uv fails.
-Install it (e.g. `uv python install 3.14`) or add it to the setting `python_versions_supported`.
+`add --python`, `upgrade --python` and `upgrade-python` pin the new request first, so the
+environment is resolved for the new version.
+
+To prepare an upgrade of Python, add the new version to `python_versions_extra`
+(e.g. `UVREV_PYTHON_VERSIONS_EXTRA=3.14`): the next `add`, `remove` or `upgrade` resolves the
+environments for it as well, and fails if a package can not be resolved for it. So the later
+`uvrev upgrade-python 3.14` finds packages that work with 3.14. Without the setting, the
+environment is again resolved for its own version only, with its next change.
 The lock file is only valid on the platform it was created on.
 
 ---

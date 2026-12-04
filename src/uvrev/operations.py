@@ -238,13 +238,14 @@ def run_steps(
 ) -> None:
     """Run the steps of a change. All changes run the same, so they behave the same:
 
-    1. The files of a revision are restored (if asked for). Otherwise
-       ``tool.uv.environments`` is updated, as uv might fail to resolve without.
-       A restored revision keeps its environments, so it is resolved as before.
+    1. The files of a revision are restored (if asked for).
     2. The Python request is pinned with ``uv python pin`` (if given), which
        accepts versions, ranges, implementations and paths and checks them
        against ``requires-python``. uv uses the pin for the following commands.
-    3. The uv commands of the change run.
+    3. ``tool.uv.environments`` is updated for the pinned Python (unless a
+       revision is restored: it keeps its environments, so it is resolved as
+       before), as uv might fail to resolve without.
+    4. The uv commands of the change run.
 
     Args:
         project: Project to change.
@@ -255,10 +256,10 @@ def run_steps(
     """
     if change.restore_from is not None:
         restore_files(project, target, change.restore_from)
-    else:
-        update_environments(target)
     if change.python:
         uv("python", "pin", change.python, project=target)
+    if change.restore_from is None:
+        update_environments(target)
     for call in change.uv_calls:
         uv(*(dry_run_call(call) if dry_run else call), project=target)
 
