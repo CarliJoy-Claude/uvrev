@@ -188,7 +188,7 @@ def parse_uv_lock_packages(toml_content: str) -> Mapping[NormalizedName, Version
         '2.0.0'
         >>> str(pkgs['numpy'])
         '1.24.3'
-        >>> "ignore" not in pkgs
+        >>> "ignored" not in pkgs
         True
         >>> # Empty content
         >>> parse_uv_lock_packages('')
@@ -230,7 +230,9 @@ def absolute_python_request(request: str, cwd: Path) -> str:
 
     uv runs in the folder of the environment (a dry run in a temporary copy),
     so a relative path of an interpreter would be searched there instead of
-    where the user is. Symlinks are kept, the path is pinned as given.
+    where the user is. Symlinks are kept: the path is not resolved here (the
+    interpreter a launcher starts is pinned instead, see
+    ``interpreter.pinnable_interpreter``).
 
     Args:
         request: Python request, see ``uv python pin``.

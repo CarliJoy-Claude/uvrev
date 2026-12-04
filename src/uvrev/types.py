@@ -88,7 +88,7 @@ class UVRevProject:
 
     @property
     def python_version_path(self) -> Path:
-        """Requested Python version (major.minor), used by uv"""
+        """The pinned Python request (e.g. a version, range or path), used by uv"""
         return self.project_path / constants.PYTHON_VERSION_FILE
 
     @property

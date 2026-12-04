@@ -2,7 +2,8 @@
 
 The dataclasses define the schema (the field order is the order in the JSON),
 the README documents it. They only convert results into JSON compatible values:
-when a report is printed is decided in ``cli.py``.
+the commands hand them to ``emit_report`` and ``ReportingCommand`` prints them
+when the command ended (``reporting.py``).
 """
 
 import json
@@ -233,9 +234,9 @@ class Report(CommandReport):
             change: Outcome of the command.
             options: Options given to the subcommand, e.g. ``{"upgrade_all": True}``.
             verify: Result of verifying (and fixing) the venv afterwards.
-            repair: Repair of the unprotected environment before the change.
             error_message: Error that occurred after the change (e.g. the venv
                 could not be fixed), marks the report as failed.
+            repair: Repair of the unprotected environment before the change.
 
         Examples:
             >>> from packaging.version import Version
