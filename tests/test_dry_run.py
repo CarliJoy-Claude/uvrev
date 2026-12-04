@@ -17,9 +17,7 @@ from uvrev.testing_helpers import (
 if TYPE_CHECKING:
     from click.testing import Result
 
-    from uvrev.testing_helpers import (
-        Invoker,
-    )
+    from uvrev.testing_helpers import Invoker
     from uvrev.types import UVRevProject
 
 

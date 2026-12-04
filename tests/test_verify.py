@@ -19,12 +19,8 @@ from uvrev.testing_helpers import (
 from uvrev.verify import Problem, VerifyResult, file_hash, find_problems, verify
 
 if TYPE_CHECKING:
-    from _pytest.mark import ParameterSet
-
     from uvrev.commands import TimingLog
-    from uvrev.testing_helpers import (
-        Invoker,
-    )
+    from uvrev.testing_helpers import Invoker
     from uvrev.types import UVRevProject
 
 
@@ -59,7 +55,7 @@ def link_folder(venv: Path, link: str, target: str) -> None:
 
 
 # (link, target): uv links lib64 to lib, other venvs the other way round
-LINKED_FOLDERS: Final[tuple[ParameterSet, ...]] = (
+LINKED_FOLDERS: Final[tuple[pytest.ParameterSet, ...]] = (
     pytest.param("lib64", "lib", id="lib64->lib"),
     pytest.param("lib", "lib64", id="lib->lib64"),
 )

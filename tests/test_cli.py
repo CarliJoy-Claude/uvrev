@@ -36,9 +36,7 @@ if TYPE_CHECKING:
     from click.testing import Result
 
     from uvrev.commands import TimingLog
-    from uvrev.testing_helpers import (
-        Invoker,
-    )
+    from uvrev.testing_helpers import Invoker
     from uvrev.types import Runner
 
 

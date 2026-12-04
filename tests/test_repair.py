@@ -33,9 +33,7 @@ from uvrev.verify import Problem, find_problems, verify
 if TYPE_CHECKING:
     from uvrev.commands import TimingLog
     from uvrev.marker import MarkerState
-    from uvrev.testing_helpers import (
-        Invoker,
-    )
+    from uvrev.testing_helpers import Invoker
     from uvrev.types import Runner
 
 

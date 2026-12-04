@@ -20,9 +20,7 @@ if TYPE_CHECKING:
 
     import pytest
 
-    from uvrev.testing_helpers import (
-        Invoker,
-    )
+    from uvrev.testing_helpers import Invoker
     from uvrev.types import UVRevProject
     from uvrev.verify import VerifyResult
 
