@@ -197,7 +197,11 @@ project folder. Environments are uv projects with `[tool.uv] package = false`.
   - typed-settings cannot convert PEP 695 `type` aliases (use `TypeAlias`).
   - It splits environment variables for tuples at `:`, not at `,`.
   - A `default_factory` runs for every instance without a value: cache it,
-    if it is expensive (e.g. `installed_python_versions()`).
+    if it is expensive.
+  - Unknown settings are an error (`InvalidOptionsError`): a removed setting
+    stays a field of type `RemovedSetting` (any value is ignored with a
+    warning, the hint is in `constants.REMOVED_SETTINGS`).
+  - A dataclass as type of a field is a nested table, not a value.
   - Validate in `__post_init__`; the error ends up in `InvalidSettingsError`.
 - `importlib.metadata.Distribution.files` omits files that no longer exist:
   parse `RECORD` directly. Bytecode in `__pycache__` and the venv's own
@@ -214,7 +218,12 @@ project folder. Environments are uv projects with `[tool.uv] package = false`.
   accepts: version, range, implementation, path), never parse it as a version.
   Compare interpreters with `get_python_version()`. `add --python`,
   `upgrade --python` and `upgrade-python` share the pin step in `run_steps()`
-  (pin first, then the command's uv call). `env create` pins the request too.
+  (pin first, then `tool.uv.environments`, then the command's uv call).
+  `env create` pins the request too.
+- `tool.uv.environments` holds the minor version of the pinned interpreter
+  (`pinned_minor_version()`: a version request directly, else
+  `uv python find --show-version`, which never downloads) and the setting
+  `python_versions_extra`, to prepare an upgrade of Python.
 - uv runs in the folder of the environment (a dry run in a temporary copy), not
   in the working directory of the user: paths given by the user must be made
   absolute first (`absolute_python_request()`, a click callback in `options.py`).
