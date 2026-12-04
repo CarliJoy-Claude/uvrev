@@ -1,5 +1,6 @@
 import os
 import shutil
+import subprocess
 from collections.abc import Generator
 from pathlib import Path
 from textwrap import dedent
@@ -41,8 +42,28 @@ def fix_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("UV_LINK_MODE", "copy")
 
 
+# folders of uv that are kept while the XDG folders are isolated
+UV_FOLDERS = {
+    "UV_CACHE_DIR": ("cache", "dir"),
+    "UV_PYTHON_INSTALL_DIR": ("python", "dir"),
+}
+
+
+@pytest.fixture(scope="session")
+def uv_folders() -> dict[str, str]:
+    """The cache and the managed Pythons of uv, before the XDG folders are isolated"""
+    return {
+        name: subprocess.run(
+            ("uv", *args), capture_output=True, text=True, check=True
+        ).stdout.strip()
+        for name, args in UV_FOLDERS.items()
+    }
+
+
 @pytest.fixture(autouse=True)
-def isolate_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def isolate_settings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, uv_folders: dict[str, str]
+) -> Path:
     """
     Never use the settings and folders of the user running the tests
 
@@ -51,12 +72,19 @@ def isolate_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     folders of platformdirs (``constants.config_file()``, ``get_base_dir()``,
     ``get_cache_dir()``) point into ``tmp_path``.
 
+    uv derives its cache and the folder of its managed Pythons from the XDG
+    folders as well: they are kept, so the tests use the cache (tests that
+    need a private one set ``UV_CACHE_DIR`` themselves) and find the same
+    Pythons as the user.
+
     Returns:
         Path of the (not yet existing) settings file
     """
     for name in os.environ:
         if name.startswith("UVREV_"):
             monkeypatch.delenv(name)
+    for name, folder in uv_folders.items():
+        monkeypatch.setenv(name, folder)
     # platformdirs uses the XDG variables on Linux (CI), not on Windows
     for name, folder in XDG_FOLDERS.items():
         monkeypatch.setenv(name, str(tmp_path / folder))
