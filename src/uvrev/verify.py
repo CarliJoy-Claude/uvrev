@@ -424,4 +424,5 @@ def verify(
     remaining = find(project)
     if not remaining:
         remove_marker(project.unprotected_marker_path)
-    return VerifyResult(problems, remaining, fixed=remaining != problems)
+    # other problems can be left than were found (e.g. one hidden by another)
+    return VerifyResult(problems, remaining, fixed=bool(set(problems) - set(remaining)))

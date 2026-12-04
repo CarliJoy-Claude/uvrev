@@ -275,6 +275,27 @@ class TestVerifyFix:
         assert "changed" not in module(synced_project).read_text()
         assert writable_paths(synced_project.venv_path) == ()
 
+    @pytest.mark.parametrize(
+        ("left", "fixed"),
+        [
+            pytest.param(0, True, id="all_fixed"),
+            pytest.param(1, True, id="one_fixed"),
+            pytest.param(2, False, id="none_fixed"),
+            pytest.param(3, False, id="other_found"),
+        ],
+    )
+    def test_fixed(
+        self, synced_project: UVRevProject, tmp_path: Path, left: int, fixed: bool
+    ) -> None:
+        """fixed: at least one of the problems found is gone afterwards"""
+        problems = tuple(Problem("untracked", tmp_path / name) for name in "abc")
+        remaining = {0: (), 1: problems[1:2], 2: problems[:2], 3: problems}[left]
+        found = iter((problems[:2], remaining))
+
+        result = verify(synced_project, fix=True, find=lambda _: next(found))
+
+        assert result.fixed is fixed
+
     @pytest.mark.parametrize(("link", "target"), LINKED_FOLDERS)
     def test_keeps_file_in_linked_folder(
         self, synced_project: UVRevProject, link: str, target: str
