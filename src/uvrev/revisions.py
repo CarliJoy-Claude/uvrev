@@ -204,13 +204,12 @@ def create_revision(
 
     old = committed_state(project)
     current = current_state(project)
-    if old == current:
-        return RevisionChange(last_rev, last_rev)
     if is_same_state(old, current):
-        # only "name" was rewritten to "name>=0" (or back): keep the committed
-        # files instead of an empty revision
-        committed = (name for name, content in old.items() if content)
-        git("checkout", "HEAD", "--", *committed, project=project)
+        if old != current:
+            # only "name" was rewritten to "name>=0" (or back): keep the
+            # committed files instead of an empty revision
+            committed = (name for name, content in old.items() if content)
+            git("checkout", "HEAD", "--", *committed, project=project)
         return RevisionChange(last_rev, last_rev)
 
     rev_num = Revision(last_rev + 1)
