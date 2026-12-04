@@ -1,11 +1,18 @@
 """Revisions: the files of an environment are reset to the ones of a revision"""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 import click
 import pytest
 
 from uvrev.commands import git
 from uvrev.revisions import reset_on_failure, restore_files
-from uvrev.types import Revision, UVRevProject
+from uvrev.types import Revision
+
+if TYPE_CHECKING:
+    from uvrev.types import UVRevProject
 
 
 def without_pin(project: UVRevProject) -> None:

@@ -1,18 +1,24 @@
+from __future__ import annotations
+
 import os
 import stat
 import subprocess
-from pathlib import Path
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 import pytest
-from conftest import Invoker, writable_paths
 
 from uvrev import constants
 from uvrev.commands import uv, uv_environ
 from uvrev.exceptions import ChmodNotFoundError, SubprocessFailure
 from uvrev.protection import protect, unprotect, writable_venv
 from uvrev.settings import Settings
-from uvrev.types import UVRevProject
+from uvrev.testing_helpers import writable_paths
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from uvrev.testing_helpers import Invoker
+    from uvrev.types import UVRevProject
 
 
 def mode(path: Path) -> int:

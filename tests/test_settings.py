@@ -1,11 +1,17 @@
-from pathlib import Path
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
 
 import pytest
-from conftest import Invoker
 from typed_settings.exceptions import TsError
 
 from uvrev import constants
 from uvrev.settings import Settings, load_settings
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from uvrev.testing_helpers import Invoker
 
 
 def write(path: Path, content: str) -> Path:

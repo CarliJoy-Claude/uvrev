@@ -96,7 +96,8 @@ project folder. Environments are uv projects with `[tool.uv] package = false`.
   `settings`, `terminal`, `commands`, then the domain (`parser`, `differ`,
   `io`, `marker`, `protection`, `verify`, `repair`, `interpreter`, `revisions`,
   `environment`, `operations`, `tool`), then `report`, `reporting`,
-  `options` and `cli`.
+  `options` and `cli`. `testing_helpers` is on top: only the tests import it
+  (`tests/test_layers.py`).
 
 ## Testing
 
@@ -135,7 +136,19 @@ project folder. Environments are uv projects with `[tool.uv] package = false`.
   private `UV_CACHE_DIR`.
 - To test a missing command, restrict `PATH` to a folder with symlinks to the
   others (`only_commands` in `tests/test_errors.py`).
-- There is no `tests/__init__.py`: import helpers with `from conftest import ...`.
+- pytest runs with `--import-mode=importlib` (`addopts` in `pyproject.toml`):
+  the folder of the tests is not on `sys.path`, so test modules can not import
+  each other at runtime
+  (https://docs.pytest.org/en/stable/explanation/pythonpath.html).
+  - Prefer fixtures (`conftest.py`) over imported helpers.
+  - Plain helpers, types and constants that several test modules share are in
+    `src/uvrev/testing_helpers.py`. A helper used by one test module stays in it.
+  - A test module imports from the tests only types, with relative imports
+    (`from .conftest import ...`, `tests/__init__.py` makes it a package).
+  - Every import used only in annotations goes behind `if TYPE_CHECKING:`,
+    with `from __future__ import annotations`. ruff checks this for the
+    tests (`TC` rules, strict, in `tests/ruff.toml`), `tests/test_layers.py`
+    that no test module imports the tests at runtime.
 
 ## Domain knowledge
 

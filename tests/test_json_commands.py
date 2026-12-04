@@ -1,15 +1,30 @@
 """--json of env create, protect, unprotect and verify"""
 
+from __future__ import annotations
+
 import json
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import click
-import pytest
-from conftest import Invoker, invoke_with_verify, json_report, sample_module, unfixable
 
 from uvrev.protection import unprotect
-from uvrev.types import UVRevProject
-from uvrev.verify import VerifyResult
+from uvrev.testing_helpers import (
+    invoke_with_verify,
+    json_report,
+    sample_module,
+    unfixable,
+)
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    import pytest
+
+    from uvrev.testing_helpers import (
+        Invoker,
+    )
+    from uvrev.types import UVRevProject
+    from uvrev.verify import VerifyResult
 
 
 class TestEnvCreate:

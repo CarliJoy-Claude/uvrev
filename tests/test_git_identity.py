@@ -1,17 +1,25 @@
 """The revisions are committed with uvrev's own git identity, without signing"""
 
+from __future__ import annotations
+
 import getpass
 import socket
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
-from conftest import Invoker
 
 from uvrev import constants
-from uvrev.commands import TimingLog, git
+from uvrev.commands import git
 from uvrev.environment import git_identity, use_default_branch
 from uvrev.settings import Settings
-from uvrev.types import Runner, UVRevProject
+from uvrev.types import UVRevProject
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from uvrev.commands import TimingLog
+    from uvrev.testing_helpers import Invoker
+    from uvrev.types import Runner
 
 
 def config(project: UVRevProject, key: str) -> str:

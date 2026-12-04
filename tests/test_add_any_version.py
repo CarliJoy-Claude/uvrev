@@ -1,14 +1,19 @@
 """uvrev add NAME means "any version": it replaces an existing constraint"""
 
-from typing import Any
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from conftest import Invoker, json_report, uncommitted
 
 from uvrev.commands import git, uv
 from uvrev.io import read_pyproject, write_pyproject
 from uvrev.parser import any_version, parse_pyproject_deps
-from uvrev.types import UVRevProject
+from uvrev.testing_helpers import json_report, uncommitted
+
+if TYPE_CHECKING:
+    from uvrev.testing_helpers import Invoker
+    from uvrev.types import UVRevProject
 
 
 @pytest.fixture

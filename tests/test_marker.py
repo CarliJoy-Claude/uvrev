@@ -1,10 +1,12 @@
 """The marker of an unprotected environment"""
 
+from __future__ import annotations
+
 import os
 import signal
 import stat
 import time
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -17,6 +19,9 @@ from uvrev.marker import (
     wait_for_clock,
     write_marker,
 )
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 @pytest.fixture

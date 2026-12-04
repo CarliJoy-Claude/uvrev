@@ -1,24 +1,31 @@
+from __future__ import annotations
+
 import shutil
 from pathlib import Path
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 import pytest
-from _pytest.mark import ParameterSet
-from conftest import (
+
+from uvrev import operations
+from uvrev.protection import unprotect
+from uvrev.testing_helpers import (
     SAMPLE,
-    Invoker,
     invoke_with_verify,
     json_report,
     sample_module,
     unfixable,
     writable_paths,
 )
-
-from uvrev import operations
-from uvrev.commands import TimingLog
-from uvrev.protection import unprotect
-from uvrev.types import UVRevProject
 from uvrev.verify import Problem, VerifyResult, file_hash, find_problems, verify
+
+if TYPE_CHECKING:
+    from _pytest.mark import ParameterSet
+
+    from uvrev.commands import TimingLog
+    from uvrev.testing_helpers import (
+        Invoker,
+    )
+    from uvrev.types import UVRevProject
 
 
 def kinds(problems: tuple[Problem, ...]) -> set[tuple[str, str | None]]:

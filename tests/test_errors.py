@@ -1,17 +1,24 @@
 """With --json every failure prints a report, missing commands are named"""
 
+from __future__ import annotations
+
 import shutil
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from click.testing import Result
-from conftest import Invoker, invoke_with_verify, json_report, uncommitted
 
 from uvrev.commands import git, uv
 from uvrev.exceptions import CommandNotFoundError
-from uvrev.types import UVRevProject
-from uvrev.verify import VerifyResult
+from uvrev.testing_helpers import invoke_with_verify, json_report, uncommitted
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from click.testing import Result
+
+    from uvrev.testing_helpers import Invoker
+    from uvrev.types import UVRevProject
+    from uvrev.verify import VerifyResult
 
 
 def error_report(result: Result) -> dict[str, Any]:

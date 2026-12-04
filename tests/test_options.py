@@ -1,14 +1,19 @@
 """The options shared by the commands: --env and the base folder"""
 
+from __future__ import annotations
+
 import sys
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import click
 import pytest
-from conftest import create_fake_env
 
 from uvrev import constants
 from uvrev.options import env_option_callback, get_base_dir
+from uvrev.testing_helpers import create_fake_env
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 class TestEnvOptionCallback:

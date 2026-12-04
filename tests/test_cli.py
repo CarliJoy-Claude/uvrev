@@ -1,35 +1,45 @@
+from __future__ import annotations
+
 import os
 import platform
 import sys
-from collections.abc import Iterator
 from importlib.metadata import version
 from itertools import chain
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import click
 import pytest
-from click.testing import Result
-from conftest import (
+from packaging.utils import canonicalize_name
+from packaging.version import Version
+
+from uvrev import constants, environment
+from uvrev.cli import cli
+from uvrev.commands import git
+from uvrev.io import read_pyproject
+from uvrev.parser import parse_uv_lock_packages
+from uvrev.revisions import show_history
+from uvrev.settings import Settings
+from uvrev.testing_helpers import (
     NO_CHANGES,
-    Invoker,
     create_fake_env,
     json_report,
     sample_module,
     uncommitted,
     writable_paths,
 )
-from packaging.utils import canonicalize_name
-from packaging.version import Version
+from uvrev.types import UVRevProject
 
-from uvrev import constants, environment
-from uvrev.cli import cli
-from uvrev.commands import TimingLog, git
-from uvrev.io import read_pyproject
-from uvrev.parser import parse_uv_lock_packages
-from uvrev.revisions import show_history
-from uvrev.settings import Settings
-from uvrev.types import Runner, UVRevProject
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from pathlib import Path
+
+    from click.testing import Result
+
+    from uvrev.commands import TimingLog
+    from uvrev.testing_helpers import (
+        Invoker,
+    )
+    from uvrev.types import Runner
 
 
 def parse_report(result: Result, exit_code: int = 0) -> dict[str, Any]:

@@ -5,6 +5,8 @@ pyproject.toml like hatch-uv-lock does. They are served with UV_FIND_LINKS,
 their dependencies come from PyPI.
 """
 
+from __future__ import annotations
+
 import functools
 import hashlib
 import http.server
@@ -14,14 +16,11 @@ import shutil
 import subprocess
 import sys
 import threading
-from collections.abc import Generator, Mapping
-from pathlib import Path
 from textwrap import dedent
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 import pytest
-from click.testing import CliRunner, Result
-from conftest import writable_paths
+from click.testing import CliRunner
 
 from uvrev import constants
 from uvrev.cli import cli
@@ -29,6 +28,13 @@ from uvrev.commands import SubprocessRunner, TimingLog
 from uvrev.protection import unprotect_venv
 from uvrev.reporting import Services
 from uvrev.settings import Settings, load_settings
+from uvrev.testing_helpers import writable_paths
+
+if TYPE_CHECKING:
+    from collections.abc import Generator, Mapping
+    from pathlib import Path
+
+    from click.testing import Result
 
 pytestmark = pytest.mark.network
 

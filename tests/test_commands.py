@@ -1,5 +1,6 @@
-from pathlib import Path
-from typing import Protocol
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Protocol
 
 import pytest
 
@@ -7,7 +8,11 @@ from uvrev import commands
 from uvrev.commands import TimingLog, step, uv, uv_environ
 from uvrev.exceptions import SubprocessFailure
 from uvrev.settings import Settings
-from uvrev.types import UVRevProject
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from uvrev.types import UVRevProject
 
 
 class Command(Protocol):

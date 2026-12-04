@@ -65,6 +65,9 @@ attestations = [
 ]
 
 [tool.pytest.ini_options]
+# the tests folder is not put on sys.path: shared helpers are in uvrev.testing_helpers
+# https://docs.pytest.org/en/stable/explanation/pythonpath.html
+addopts = ["--import-mode=importlib"]
 markers = [
     "network: needs access to PyPI",
 ]
@@ -183,6 +186,12 @@ known-first-party = ["src"]
     "PLR2004", # magic values
     "S607",    # uv and git are started from PATH, like in uvrev itself
     "ARG",     # fixtures are often requested only for their side effects
+]
+# Helpers of the tests, only imported by them: the same rules as the tests
+"src/uvrev/testing_helpers.py" = [
+    "S101",    # assert usage
+    "PLR2004", # magic values
+    "ARG",     # helpers have the signature of the function they replace
 ]
 
 [tool.hatch.version]

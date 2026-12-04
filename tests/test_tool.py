@@ -1,13 +1,14 @@
 """Unit tests of uvrev tool, see test_tool_integration.py for real wheels"""
 
+from __future__ import annotations
+
 import hashlib
 import json
 import re
 import subprocess
-from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 import httpx2
 import pytest
@@ -17,7 +18,7 @@ from packaging.version import Version
 
 from uvrev import constants
 from uvrev.cli import cli
-from uvrev.commands import SubprocessRunner, TimingLog, UvRunner, UvTool
+from uvrev.commands import SubprocessRunner, TimingLog, UvTool
 from uvrev.exceptions import SubprocessFailure, ToolError
 from uvrev.settings import Settings
 from uvrev.tool import (
@@ -42,7 +43,12 @@ from uvrev.tool import (
     tool_request,
     uv_environment,
 )
-from uvrev.types import Runner
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from uvrev.commands import UvRunner
+    from uvrev.types import Runner
 
 SHA: Final[str] = "ab" * 32
 NAME: Final[NormalizedName] = NormalizedName("my-tool")

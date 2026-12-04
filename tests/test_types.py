@@ -1,10 +1,17 @@
 """The project and the normalized requirement"""
 
-from pathlib import Path
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
 
 import pytest
 
-from uvrev.types import NormalizedRequirement, UVRevProject
+from uvrev.types import NormalizedRequirement
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from uvrev.types import UVRevProject
 
 
 class TestUVRevProject:

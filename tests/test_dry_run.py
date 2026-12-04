@@ -1,14 +1,26 @@
 """--dry-run reports what a command would change without touching anything"""
 
-from typing import Any
+from __future__ import annotations
 
-from click.testing import Result
-from conftest import NO_CHANGES, Invoker, json_report, permissions, uncommitted
+from typing import TYPE_CHECKING, Any
 
 from uvrev import operations, revisions
 from uvrev.commands import git
 from uvrev.interpreter import preview_python
-from uvrev.types import UVRevProject
+from uvrev.testing_helpers import (
+    NO_CHANGES,
+    json_report,
+    permissions,
+    uncommitted,
+)
+
+if TYPE_CHECKING:
+    from click.testing import Result
+
+    from uvrev.testing_helpers import (
+        Invoker,
+    )
+    from uvrev.types import UVRevProject
 
 
 def snapshot(upgradeable_project: UVRevProject) -> dict[str, Any]:

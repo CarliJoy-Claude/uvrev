@@ -1,12 +1,18 @@
 """Reading the dependencies of pyproject.toml and the versions of uv.lock"""
 
-from collections.abc import Mapping
+from __future__ import annotations
+
 from textwrap import dedent
+from typing import TYPE_CHECKING
 
 import pytest
-from packaging.utils import NormalizedName
 
 from uvrev.parser import parse_pyproject_deps, parse_uv_lock_packages
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from packaging.utils import NormalizedName
 
 
 class TestParsePyprojectDeps:
