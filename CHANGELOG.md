@@ -32,6 +32,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   another interpreter (e.g. the trampoline of pixi), the interpreter it starts (`sys.executable`) is pinned.
   uv created the venv again and reinstalled all packages on every `uv sync`, as the venv did not use
   the pinned interpreter. An environment that has a launcher pinned is fixed with `uvrev upgrade-python PATH`.
+- `uvrev run` exits with the exit code of the command it runs. A failing command was reported
+  as a failure of uvrev (`Error: Command ... returned non-zero exit status N`) with exit code 1.
+- `uvrev restore` and the reset after a failed command remove the files the restored revision does not have,
+  e.g. a `.python-version` pinned by the failed command in an environment of an older uvrev version.
+- `uvrev verify` reports a missing file also if its `RECORD` entry has no hash.
+- `uvrev verify --fix --json`: `fixed` is only true if a problem that was found is repaired.
+  New problems found after fixing counted as fixed.
+- If `uv python list` fails while the settings are loaded, the error says to set
+  `UVREV_PYTHON_VERSIONS_SUPPORTED` instead of showing a traceback.
+- JSON report of an unknown `--env`: `path` is where the environment would be, not a path relative
+  to the working directory.
+- `uvrev env list` shows the environments sorted by name, not in the order of the filesystem.
+- The output of `uvrev remove` has no double space, the lines of `uvrev list` no trailing space.
 
 ## [0.7.2] (2026-12-03)
 
