@@ -1,11 +1,13 @@
 import os
 import platform
 import sys
+from collections.abc import Iterator
 from importlib.metadata import version
 from itertools import chain
 from pathlib import Path
 from typing import Any
 
+import click
 import pytest
 from click.testing import Result
 from conftest import (
@@ -13,6 +15,7 @@ from conftest import (
     Invoker,
     create_fake_env,
     json_report,
+    sample_module,
     uncommitted,
     writable_paths,
 )
@@ -20,6 +23,7 @@ from packaging.utils import canonicalize_name
 from packaging.version import Version
 
 from uvrev import constants, environment
+from uvrev.cli import cli
 from uvrev.commands import TimingLog, git
 from uvrev.io import read_pyproject
 from uvrev.parser import parse_uv_lock_packages
@@ -43,56 +47,34 @@ def parse_report(result: Result, exit_code: int = 0) -> dict[str, Any]:
     return report
 
 
-class TestCLIDefinition:
-    """Tests for CLI commands."""
+def command_paths(
+    command: click.Command, path: tuple[str, ...] = ()
+) -> Iterator[tuple[str, ...]]:
+    """The names of the command and of all its subcommands"""
+    yield path
+    if isinstance(command, click.Group):
+        for name, sub in command.commands.items():
+            yield from command_paths(sub, (*path, name))
 
-    # Commands require arguments
+
+class TestCLIDefinition:
     @pytest.mark.parametrize(
-        "command",
-        [
-            ["add"],
-            ["remove"],
-            ["restore"],
-            ["run"],
-        ],
+        "command", [["add"], ["remove"], ["restore"], ["run"]], ids=" ".join
     )
     def test_requires_arguments(self, invoke: Invoker, command: list[str]) -> None:
-        """Commands require arguments."""
+        """A missing argument is a usage error"""
         result = invoke(*command)
 
-        assert result.exit_code != 0
+        assert result.exit_code == 2
+        assert "Missing argument" in result.stderr
 
-    # Env list in empty directory
-    def test_env_list_empty(
-        self, invoke: Invoker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Env list shows message when empty."""
-        result = invoke("env", "list")
-
-        assert result.exit_code == 0
-        assert "No projects found" in result.output
-
-    # Help text is available
-    @pytest.mark.parametrize(
-        "command",
-        [
-            ["--help"],
-            ["add", "--help"],
-            ["remove", "--help"],
-            ["sync", "--help"],
-            ["upgrade", "--help"],
-            ["restore", "--help"],
-            ["env", "--help"],
-            ["env", "create", "--help"],
-        ],
-        ids=" ".join,
-    )
-    def test_help_available(self, invoke: Invoker, command: list[str]) -> None:
-        """Help text is available."""
-        result = invoke(*command)
+    @pytest.mark.parametrize("command", list(command_paths(cli)), ids=" ".join)
+    def test_help(self, invoke: Invoker, command: tuple[str, ...]) -> None:
+        """Every command has a help text"""
+        result = invoke(*command, "--help")
 
         assert result.exit_code == 0
-        assert "Usage:" in result.output or "Show this message" in result.output
+        assert result.stdout.startswith(f"Usage: cli {' '.join(command)}".rstrip())
 
 
 class TestEnvCreate:
@@ -360,9 +342,7 @@ class TestEnvList:
     """uvrev env list"""
 
     def test_env_list_empty(self, invoke: Invoker, fake_basedir: Path) -> None:
-        """
-        Tell user if no projects are found.
-        """
+        """Tell user if no projects are found"""
         result = invoke("env", "list")
 
         assert result.exit_code == 0
@@ -374,10 +354,16 @@ class TestEnvList:
         create_fake_env(fake_basedir / "bar_blub")
 
         result = invoke("env", "list")
+
         assert result.exit_code == 0
-        assert "foo" in result.output
-        assert "bar" in result.output
-        assert "bar_blub" in result.output
+        lines = result.stdout.splitlines()
+        assert lines[0] == "Projects:"
+        # sorted, the fake environments are incomplete (no revision)
+        assert [line.split()[:2] for line in lines[1:]] == [
+            ["•", "bar"],
+            ["•", "bar_blub"],
+            ["•", "foo"],
+        ]
 
 
 class TestPath:
@@ -396,27 +382,14 @@ class TestPath:
 
 class TestSync:
     def test_sample(self, sample_project: UVRevProject, invoke: Invoker) -> None:
-        target = sample_project.project_path
-
-        # find simple file for all python versions on all platforms
-        sample_exists = any(
-            (sp / "sample" / "simple.py").is_file()
-            for lib in ("lib", "lib64", "Lib")
-            for sp in target.joinpath(".venv", lib).glob("python*/site-packages")
-        )
-        assert sample_exists is False
+        assert not sample_module(sample_project).exists()
 
         result = invoke("sync")
+
         assert result.exit_code == 0
         assert "uv sync --frozen" in result.output
         assert "Sync complete" in result.output
-
-        sample_exists = any(
-            (sp / "sample" / "simple.py").is_file()
-            for lib in ("lib", "lib64", "Lib")
-            for sp in target.joinpath(".venv", lib).glob("python*/site-packages")
-        )
-        assert sample_exists is True
+        assert sample_module(sample_project).is_file()
 
     def test_json(self, sample_project: UVRevProject, invoke: Invoker) -> None:
         """The changes of the installed packages are reported"""
@@ -464,116 +437,67 @@ class TestSync:
 
 
 class TestUpgrade:
-    def test_upgrade_all(
-        self, invoke: Invoker, upgradeable_project: UVRevProject
+    @pytest.mark.parametrize(
+        ("args", "upgraded", "message", "subject"),
+        [
+            pytest.param(
+                (),
+                {"sampleproject", "peppercorn"},
+                "Upgraded all packages",
+                "Upgraded all packages",
+                id="all",
+            ),
+            pytest.param(
+                ("sampleproject",),
+                {"sampleproject"},
+                "Upgraded 1 package(s)",
+                "Upgraded: sampleproject",
+                id="package",
+            ),
+            pytest.param(
+                ("peppercorn",),
+                {"peppercorn"},
+                "Upgraded 1 package(s)",
+                "Upgraded: peppercorn",
+                id="dependency",
+            ),
+        ],
+    )
+    def test_upgrade(
+        self,
+        invoke: Invoker,
+        upgradeable_project: UVRevProject,
+        args: tuple[str, ...],
+        upgraded: set[str],
+        message: str,
+        subject: str,
     ) -> None:
-        """
-        Ensure all package have been upgrade
-        """
-        sample_pkg = canonicalize_name("sampleproject")
-        sample_dep = canonicalize_name("peppercorn")
-        self_pkg = canonicalize_name(f"uvrev-venv-{constants.DEFAULT_ENV}")
-
-        deps_before = parse_uv_lock_packages(upgradeable_project.lock_path.read_text())
-        # check the lock file is not yet updated
-        assert deps_before == {
-            sample_pkg: Version("3.0.0"),
-            sample_dep: Version("0.5"),
-            self_pkg: Version("1"),
+        """Only the given packages are upgraded, all without arguments"""
+        lock = upgradeable_project.lock_path
+        before = parse_uv_lock_packages(lock.read_text())
+        assert before == {
+            "sampleproject": Version("3.0.0"),
+            "peppercorn": Version("0.5"),
+            f"uvrev-venv-{constants.DEFAULT_ENV}": Version("1"),
         }
 
-        result = invoke("upgrade")
+        result = invoke("upgrade", *args)
 
-        assert result.exit_code == 0
-        assert "Upgraded all packages" in result.output
+        assert result.exit_code == 0, result.output
+        assert message in result.output
         assert "created revision 2" in result.output
-
-        deps_after = parse_uv_lock_packages(upgradeable_project.lock_path.read_text())
-        # everything is actually updated
-        assert deps_after[sample_pkg] > deps_before[sample_pkg]
-        assert deps_after[sample_dep] > deps_before[sample_dep]
-        # but the virtual package
-        assert deps_after[self_pkg] == deps_before[self_pkg]
-
-        # History describes the update
+        after = parse_uv_lock_packages(lock.read_text())
+        # the virtual package of the environment is never upgraded
+        assert {name for name in before if after[name] != before[name]} == upgraded
+        assert all(
+            after[name] > before[name] for name in map(canonicalize_name, upgraded)
+        )
+        # the history describes the upgrade
         history = show_history(upgradeable_project)
-        assert "Upgraded all packages" in history
-        assert f"^{sample_pkg}==3.0.0 →" in history
-        assert f"^{sample_dep}==0.5 →" in history
-
-    def test_upgrade_pkg_only(
-        self, invoke: Invoker, upgradeable_project: UVRevProject
-    ) -> None:
-        """
-        Ensure all package have been upgrade
-        """
-        sample_pkg = canonicalize_name("sampleproject")
-        sample_dep = canonicalize_name("peppercorn")
-        self_pkg = canonicalize_name(f"uvrev-venv-{constants.DEFAULT_ENV}")
-
-        deps_before = parse_uv_lock_packages(upgradeable_project.lock_path.read_text())
-        # check the lock file is not yet updated
-        assert deps_before == {
-            sample_pkg: Version("3.0.0"),
-            sample_dep: Version("0.5"),
-            self_pkg: Version("1"),
-        }
-
-        result = invoke("upgrade", sample_pkg)
-
-        assert result.exit_code == 0
-        assert "Upgraded 1 package(s)" in result.output
-        assert "created revision 2" in result.output
-
-        deps_after = parse_uv_lock_packages(upgradeable_project.lock_path.read_text())
-        # only pkg actually updated
-        assert deps_after[sample_pkg] > deps_before[sample_pkg]
-        # rest is unchanged
-        assert deps_after[sample_dep] == deps_before[sample_dep]
-        assert deps_after[self_pkg] == deps_before[self_pkg]
-
-        # History describes the update
-        history = show_history(upgradeable_project)
-        assert f"Upgraded: {sample_pkg}" in history
-        assert f"^{sample_pkg}==3.0.0 →" in history
-        assert f"^{sample_dep}==0.5 →" not in history
-
-    def test_upgrade_dep_only(
-        self, invoke: Invoker, upgradeable_project: UVRevProject
-    ) -> None:
-        """
-        Ensure all package have been upgrade
-        """
-        sample_pkg = canonicalize_name("sampleproject")
-        sample_dep = canonicalize_name("peppercorn")
-        self_pkg = canonicalize_name(f"uvrev-venv-{constants.DEFAULT_ENV}")
-
-        deps_before = parse_uv_lock_packages(upgradeable_project.lock_path.read_text())
-        # check the lock file is not yet updated
-        assert deps_before == {
-            sample_pkg: Version("3.0.0"),
-            sample_dep: Version("0.5"),
-            self_pkg: Version("1"),
-        }
-
-        result = invoke("upgrade", sample_dep)
-
-        assert result.exit_code == 0
-        assert "Upgraded 1 package(s)" in result.output
-        assert "created revision 2" in result.output
-
-        deps_after = parse_uv_lock_packages(upgradeable_project.lock_path.read_text())
-        # only dep is actually updated
-        assert deps_after[sample_dep] > deps_before[sample_dep]
-        # rest is unchanged
-        assert deps_after[sample_pkg] == deps_before[sample_pkg]
-        assert deps_after[self_pkg] == deps_before[self_pkg]
-
-        # History describes the update
-        history = show_history(upgradeable_project)
-        assert f"Upgraded: {sample_dep}" in history
-        assert f"^{sample_pkg}==3.0.0 →" not in history
-        assert f"^{sample_dep}==0.5 →" in history
+        assert subject in history
+        for name in ("sampleproject", "peppercorn"):
+            line = f"^{name}=={before[canonicalize_name(name)]} →"
+            assert (line in history) is (name in upgraded)
 
     def test_upgrade_json(
         self, invoke: Invoker, upgradeable_project: UVRevProject
@@ -770,6 +694,8 @@ def step_restore(invoke: Invoker, project: UVRevProject) -> None:
     result = invoke("restore", "1")
     assert result.exit_code == 0
     assert "Restored to revision 1" in result.output
+    tag = git("describe", "--tags", project=project, capture_output=True)
+    assert tag.strip() == "rev_3"
 
     installed = parse_uv_lock_packages(project.lock_path.read_text())
     # now both again install
@@ -797,6 +723,8 @@ def step_history(invoke: Invoker, project: UVRevProject) -> None:
     """uvrev history shows the revisions"""
     result = invoke("history")
     assert result.exit_code == 0
+    for revision in range(4):
+        assert f"(rev {revision})" in result.output
 
 
 def step_add_transitive_json(invoke: Invoker, project: UVRevProject) -> None:
@@ -939,6 +867,11 @@ class TestCommon:
             ["restore", "2"],
             ["path"],
             ["run", "pytest"],
+            ["upgrade"],
+            ["upgrade-python", "3.14"],
+            ["protect"],
+            ["unprotect"],
+            ["verify"],
         ],
         ids=" ".join,
     )
@@ -950,9 +883,7 @@ class TestCommon:
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
     ) -> None:
-        """
-        Fail if env is missing and also warn if VIRTUAL_ENV is not uvrev env.
-        """
+        """Fail if env is missing and also warn if VIRTUAL_ENV is not uvrev env"""
         venv = str(tmp_path / "missing" / ".venv")
         monkeypatch.setenv("VIRTUAL_ENV", venv)
         result = invoke(*cmd)
