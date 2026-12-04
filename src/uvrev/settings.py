@@ -6,6 +6,7 @@ Its constants and the location of the config file are in ``constants.py``.
 """
 
 import json
+import shlex
 import subprocess
 from dataclasses import dataclass, field
 from functools import cache
@@ -13,6 +14,7 @@ from functools import cache
 import typed_settings as ts
 
 from . import constants
+from .exceptions import UvrevError
 
 
 @cache
@@ -26,20 +28,29 @@ def installed_python_versions(uv: str = "uv") -> tuple[str, ...]:
     Args:
         uv: Name of the uv command, started from PATH like everywhere in uvrev
             (commands.py can not be used here, it imports the settings itself).
+
+    Raises:
+        UvrevError: If uv fails or its output can not be read, with how to
+            give the versions instead.
     """
+    command = (uv, "python", "list", "--only-installed", "--output-format", "json")
     try:
-        output = subprocess.run(
-            (uv, "python", "list", "--only-installed", "--output-format", "json"),
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout
+        result = subprocess.run(command, capture_output=True, text=True, check=False)
     except FileNotFoundError:
         return ()
-    versions = {
-        tuple(int(part) for part in entry["version"].split(".")[:2])
-        for entry in json.loads(output)
-    }
+    try:
+        if result.returncode != 0:
+            raise ValueError(result.stderr.strip())  # noqa: TRY301
+        versions = {
+            tuple(int(part) for part in entry["version"].split(".")[:2])
+            for entry in json.loads(result.stdout)
+        }
+    except (ValueError, TypeError, KeyError) as e:
+        raise UvrevError(
+            f"The installed Python versions could not be read from "
+            f"'{shlex.join(command)}': {e}. Give the supported versions with the "
+            f"setting python_versions_supported ({constants.PYTHON_VERSIONS_SUPPORTED_ENV})."
+        ) from None
     return tuple(f"{major}.{minor}" for major, minor in sorted(versions))
 
 

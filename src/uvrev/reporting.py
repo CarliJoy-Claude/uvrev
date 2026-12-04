@@ -117,7 +117,8 @@ def get_settings_or_defaults(ctx: click.Context | None) -> Settings:
     try:
         return get_settings(ctx)
     except click.ClickException:
-        return Settings()
+        # no default of the versions: asking uv for them can be the failure
+        return Settings(python_versions_supported=())
 
 
 def load_valid_settings() -> Settings:

@@ -11,7 +11,7 @@ from conftest import Invoker
 
 from uvrev.cli import cli
 from uvrev.commands import git, uv
-from uvrev.exceptions import CommandNotFoundError
+from uvrev.exceptions import CommandNotFoundError, UvrevError
 from uvrev.reporting import Services
 from uvrev.settings import installed_python_versions, load_settings
 from uvrev.types import UVRevProject
@@ -134,6 +134,24 @@ class TestMissingCommand:
     def test_settings_without_uv(self) -> None:
         """The default of python_versions_supported does not need uv"""
         assert installed_python_versions("uvrev-test-missing-uv") == ()
+
+    @pytest.mark.parametrize(
+        ("uv", "message"),
+        [
+            pytest.param(
+                "false", "could not be read from 'false python list", id="fails"
+            ),
+            pytest.param("echo", "Expecting value", id="no_json"),
+        ],
+    )
+    def test_python_versions_unreadable(self, uv: str, message: str) -> None:
+        """A failing uv is reported with how to give the versions instead"""
+        with pytest.raises(
+            UvrevError, match="UVREV_PYTHON_VERSIONS_SUPPORTED"
+        ) as error:
+            installed_python_versions(uv)
+
+        assert message in str(error.value)
 
     def test_missing_directory_is_no_missing_command(
         self, project: UVRevProject
