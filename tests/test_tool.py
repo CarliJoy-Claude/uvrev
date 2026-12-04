@@ -7,7 +7,7 @@ import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 import httpx2
 import pytest
@@ -44,11 +44,11 @@ from uvrev.tool import (
 )
 from uvrev.types import Runner
 
-SHA = "ab" * 32
-NAME = NormalizedName("my-tool")
-REQUEST = ToolRequest(NAME, Version("1.0"), (), None)
+SHA: Final[str] = "ab" * 32
+NAME: Final[NormalizedName] = NormalizedName("my-tool")
+REQUEST: Final[ToolRequest] = ToolRequest(NAME, Version("1.0"), (), None)
 
-PYPROJECT = b"""
+PYPROJECT: Final[bytes] = b"""
 [project]
 name = "My_Tool"
 dynamic = ["version"]
@@ -56,7 +56,7 @@ dynamic = ["version"]
 [project.optional-dependencies]
 Fast = ["x"]
 """
-LOCK = b"""
+LOCK: Final[bytes] = b"""
 [[package]]
 name = "dep"
 version = "1"

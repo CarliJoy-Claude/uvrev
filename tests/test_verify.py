@@ -1,7 +1,9 @@
 import shutil
 from pathlib import Path
+from typing import Final
 
 import pytest
+from _pytest.mark import ParameterSet
 from conftest import (
     SAMPLE,
     Invoker,
@@ -50,10 +52,10 @@ def link_folder(venv: Path, link: str, target: str) -> None:
 
 
 # (link, target): uv links lib64 to lib, other venvs the other way round
-LINKED_FOLDERS = [
+LINKED_FOLDERS: Final[tuple[ParameterSet, ...]] = (
     pytest.param("lib64", "lib", id="lib64->lib"),
     pytest.param("lib", "lib64", id="lib->lib64"),
-]
+)
 
 
 def add_library_via_link(project: UVRevProject, link: str, target: str) -> Path:

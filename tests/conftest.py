@@ -2,10 +2,11 @@ import json
 import os
 import shutil
 import subprocess
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from pathlib import Path
 from textwrap import dedent
-from typing import Any, Protocol
+from types import MappingProxyType
+from typing import Any, Final, Protocol
 
 import pytest
 from click.testing import CliRunner, Result
@@ -21,11 +22,13 @@ from uvrev.types import Runner, UVRevProject
 from uvrev.verify import Problem, Verifier, VerifyResult
 
 # platformdirs folders of uvrev, isolated in tmp_path by isolate_settings
-XDG_FOLDERS = {
-    "XDG_CONFIG_HOME": "config",
-    "XDG_DATA_HOME": "data",
-    "XDG_CACHE_HOME": "cache",
-}
+XDG_FOLDERS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "XDG_CONFIG_HOME": "config",
+        "XDG_DATA_HOME": "data",
+        "XDG_CACHE_HOME": "cache",
+    }
+)
 
 
 @pytest.fixture
@@ -47,10 +50,12 @@ def fix_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 # folders of uv that are kept while the XDG folders are isolated
-UV_FOLDERS = {
-    "UV_CACHE_DIR": ("cache", "dir"),
-    "UV_PYTHON_INSTALL_DIR": ("python", "dir"),
-}
+UV_FOLDERS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
+    {
+        "UV_CACHE_DIR": ("cache", "dir"),
+        "UV_PYTHON_INSTALL_DIR": ("python", "dir"),
+    }
+)
 
 
 @pytest.fixture(scope="session")
@@ -249,7 +254,7 @@ def permissions(venv: Path) -> dict[Path, int]:
     return {path: path.lstat().st_mode for path in paths if not path.is_symlink()}
 
 
-SAMPLE = NormalizedName("sampleproject")
+SAMPLE: Final[NormalizedName] = NormalizedName("sampleproject")
 
 
 def sample_module(project: UVRevProject) -> Path:
@@ -273,15 +278,23 @@ def uncommitted(project: UVRevProject) -> str:
 
 
 # the fields of every JSON report that come first
-REPORT_HEADER = ("schema_version", "status", "command", "arguments", "options")
+REPORT_HEADER: Final[tuple[str, ...]] = (
+    "schema_version",
+    "status",
+    "command",
+    "arguments",
+    "options",
+)
 
 # the changes of a report without any change
-NO_CHANGES: dict[str, list[str]] = {
-    "added": [],
-    "updated": [],
-    "downgraded": [],
-    "removed": [],
-}
+NO_CHANGES: Final[Mapping[str, list[str]]] = MappingProxyType(
+    {
+        "added": [],
+        "updated": [],
+        "downgraded": [],
+        "removed": [],
+    }
+)
 
 
 def json_report(result: Result, exit_code: int = 0) -> dict[str, Any]:

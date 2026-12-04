@@ -17,7 +17,7 @@ import threading
 from collections.abc import Generator, Mapping
 from pathlib import Path
 from textwrap import dedent
-from typing import Any
+from typing import Any, Final
 
 import pytest
 from click.testing import CliRunner, Result
@@ -32,9 +32,9 @@ from uvrev.settings import Settings, load_settings
 
 pytestmark = pytest.mark.network
 
-MODULES = ("six", "idna", "iniconfig")
+MODULES: Final[tuple[str, ...]] = ("six", "idna", "iniconfig")
 
-SCRIPT = dedent(
+SCRIPT: Final[str] = dedent(
     f"""
     import importlib.util
     import json
@@ -53,7 +53,7 @@ SCRIPT = dedent(
     """
 )
 
-HOOK = dedent(
+HOOK: Final[str] = dedent(
     """
     from hatchling.metadata.plugin.interface import MetadataHookInterface
 
@@ -64,7 +64,7 @@ HOOK = dedent(
     """
 )
 
-EMBED = dedent(
+EMBED: Final[str] = dedent(
     """
     [tool.hatch.build.targets.wheel.extra-metadata]
     "uv.lock" = "uv.lock"

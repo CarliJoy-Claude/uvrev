@@ -2,6 +2,7 @@ import os
 import stat
 import subprocess
 from pathlib import Path
+from typing import Final
 
 import pytest
 from conftest import Invoker, writable_paths
@@ -36,7 +37,7 @@ def fake_venv_project(project: UVRevProject, tmp_path: Path) -> UVRevProject:
     return project
 
 
-MISSING_CHMOD = "uvrev-test-missing-chmod"
+MISSING_CHMOD: Final[str] = "uvrev-test-missing-chmod"
 
 
 class TestProtect:

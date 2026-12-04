@@ -1,13 +1,18 @@
-"""Rules for the constants of uvrev that no linter checks (ruff has no rule for them)"""
+"""Rules for the constants of uvrev and its tests that no linter checks (ruff has no rule for them)"""
 
 import ast
 from pathlib import Path
+from typing import Final
 
 import pytest
 
 import uvrev
 
-MODULES = sorted(Path(uvrev.__file__).parent.glob("*.py"))
+# the modules of uvrev and of its tests
+MODULES: Final[tuple[Path, ...]] = (
+    *sorted(Path(uvrev.__file__).parent.glob("*.py")),
+    *sorted(Path(__file__).parent.glob("*.py")),
+)
 
 
 def is_final(annotation: ast.expr) -> bool:
@@ -37,7 +42,9 @@ def constants_without_final(source: str) -> list[str]:
     return found
 
 
-@pytest.mark.parametrize("module", MODULES, ids=lambda path: path.stem)
+@pytest.mark.parametrize(
+    "module", MODULES, ids=lambda path: f"{path.parent.name}/{path.stem}"
+)
 def test_constants_are_final(module: Path) -> None:
     assert constants_without_final(module.read_text()) == []
 
