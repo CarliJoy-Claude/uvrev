@@ -5,14 +5,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from click.testing import CliRunner, Result
-from conftest import Invoker, json_report, uncommitted
+from click.testing import Result
+from conftest import Invoker, invoke_with_verify, json_report, uncommitted
 
-from uvrev.cli import cli
 from uvrev.commands import git, uv
 from uvrev.exceptions import CommandNotFoundError, UvrevError
-from uvrev.reporting import Services
-from uvrev.settings import installed_python_versions, load_settings
+from uvrev.settings import installed_python_versions
 from uvrev.types import UVRevProject
 from uvrev.verify import VerifyResult
 
@@ -188,9 +186,7 @@ def test_unexpected_error_json(synced_project: UVRevProject) -> None:
     def broken(project: UVRevProject, fix: bool) -> VerifyResult:
         raise RuntimeError("boom")
 
-    services = Services(load_settings(), verify=broken)
-
-    result = CliRunner().invoke(cli, ("sync", "--verify", "--json"), obj=services)
+    result = invoke_with_verify(broken, "sync", "--verify", "--json")
 
     assert isinstance(result.exception, RuntimeError)
     report = error_report(result)

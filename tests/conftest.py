@@ -15,8 +15,10 @@ from platformdirs import user_cache_path, user_data_path
 import uvrev.cli
 from uvrev import constants, environment, operations, revisions
 from uvrev.commands import SubprocessRunner, TimingLog, git
-from uvrev.settings import Settings
+from uvrev.reporting import Services
+from uvrev.settings import Settings, load_settings
 from uvrev.types import Runner, UVRevProject
+from uvrev.verify import Problem, Verifier, VerifyResult
 
 # platformdirs folders of uvrev, isolated in tmp_path by isolate_settings
 XDG_FOLDERS = {
@@ -135,15 +137,27 @@ class Invoker(Protocol):
     def __call__(self, *args: str) -> Result: ...
 
 
+def invoke_cli(*args: str) -> Result:
+    """Run the cli with the given arguments"""
+    return CliRunner().invoke(uvrev.cli.cli, args=args)
+
+
 @pytest.fixture
 def invoke() -> Invoker:
-    """Create a CLI test runner."""
-    runner = CliRunner()
+    """Run the cli with the given arguments"""
+    return invoke_cli
 
-    def invoke(*args: str) -> Result:
-        return runner.invoke(uvrev.cli.cli, args=args)
 
-    return invoke
+def invoke_with_verify(verify: Verifier, *args: str) -> Result:
+    """Run the cli with another verify, e.g. one that fails"""
+    services = Services(load_settings(), verify=verify)
+    return CliRunner().invoke(uvrev.cli.cli, args=args, obj=services)
+
+
+def unfixable(project: UVRevProject, fix: bool) -> VerifyResult:
+    """A verify that always leaves a problem"""
+    problems = (Problem("modified", Path("broken.py"), None),)
+    return VerifyResult(problems, problems)
 
 
 @pytest.fixture

@@ -6,10 +6,8 @@ from pathlib import Path
 from typing import Any, Protocol
 
 import pytest
-from click.testing import CliRunner, Result
-from conftest import json_report, uncommitted
+from conftest import invoke_cli, json_report, uncommitted
 
-import uvrev.cli
 from uvrev import constants, environment, operations, revisions
 from uvrev.commands import TimingLog, git
 from uvrev.exceptions import SubprocessFailure
@@ -19,10 +17,6 @@ from uvrev.options import python_request_callback
 from uvrev.protection import unprotect
 from uvrev.settings import Settings
 from uvrev.types import Runner, UVRevProject
-
-
-def invoke(*args: str) -> Result:
-    return CliRunner().invoke(uvrev.cli.cli, args=args)
 
 
 def two_pythons() -> tuple[str, str]:
@@ -112,7 +106,7 @@ class TestPythonLock:
         project.python_lock_path.write_text("3.0.0\n")
         commit_without_revision(project, "--all")
 
-        result = invoke("upgrade", "--json")
+        result = invoke_cli("upgrade", "--json")
 
         report = json_report(result)
         assert report["revision"] == 1
@@ -129,7 +123,7 @@ class TestPythonLock:
         git("rm", "--quiet", constants.PYTHON_VERSION_LOCK_FILE, project=project)
         commit_without_revision(project)
 
-        result = invoke("upgrade")
+        result = invoke_cli("upgrade")
 
         assert result.exit_code == 0
         assert project.python_lock_path.exists()
@@ -150,7 +144,7 @@ class TestPythonLock:
         unprotect(project)
         shutil.rmtree(project.venv_path)
 
-        result = invoke("sync", "--json")
+        result = invoke_cli("sync", "--json")
 
         report = json_report(result)
         assert report["python"] == {"old": None, "new": python_version(project)}
@@ -162,7 +156,7 @@ class TestPythonLock:
         before = python_version(project)
         monkeypatch.setenv("UV_PYTHON", "3.99")
 
-        result = invoke("sync")
+        result = invoke_cli("sync")
 
         assert result.exit_code == 0, result.output
         assert python_version(project) == before
@@ -173,7 +167,7 @@ class TestPythonLock:
         assert version is not None
         minor = f"{version.major}.{version.minor}"
 
-        result = invoke("env", "create", "pinned", "--python", minor)
+        result = invoke_cli("env", "create", "pinned", "--python", minor)
 
         assert result.exit_code == 0, result.output
         assert pinned(named("pinned")) == minor
@@ -193,7 +187,7 @@ class TestPythonLock:
 class TestUpgradePython:
     def test_invalid_request(self, project: UVRevProject) -> None:
         """uv decides what a valid request is, its failure is reported"""
-        result = invoke("upgrade-python", "nonsense", "--json")
+        result = invoke_cli("upgrade-python", "nonsense", "--json")
 
         report = json_report(result, exit_code=1)
         assert "uv python pin nonsense" in report["error_message"]
@@ -219,7 +213,7 @@ class TestUpgradePython:
             "path": (str(interpreter), str(interpreter)),
         }[kind]
 
-        result = invoke("upgrade-python", request, "--json")
+        result = invoke_cli("upgrade-python", request, "--json")
 
         report = json_report(result)
         assert report["arguments"] == [request]
@@ -233,7 +227,7 @@ class TestUpgradePython:
         assert subject == f"(rev 1) Pinned Python {request}"
 
     def test_same_version(self, project: UVRevProject) -> None:
-        result = invoke("upgrade-python", pinned(project), "--json")
+        result = invoke_cli("upgrade-python", pinned(project), "--json")
 
         assert result.exit_code == 0
         assert "already used" in result.stderr
@@ -248,7 +242,7 @@ class TestUpgradePython:
         project.python_version_path.write_text("3.11\n")
         commit_without_revision(project, "--all")
 
-        result = invoke("upgrade-python", current)
+        result = invoke_cli("upgrade-python", current)
 
         assert result.exit_code == 0, result.output
         assert f"Changed Python to {current}" in result.output
@@ -272,7 +266,7 @@ class TestUpgradePython:
         """If uv fails, the files are reset to the last revision"""
         monkeypatch.setenv("UV_PYTHON_DOWNLOADS", "never")
 
-        result = invoke("upgrade-python", "3.99", "--json")
+        result = invoke_cli("upgrade-python", "3.99", "--json")
 
         report = json_report(result, exit_code=1)
         assert report["revision"] == 0
@@ -295,7 +289,7 @@ class TestUpgradePython:
         python_before = python_version(project)
         monkeypatch.setenv("UV_PYTHON_DOWNLOADS", "never")
 
-        result = invoke("restore", "1", "--json")
+        result = invoke_cli("restore", "1", "--json")
 
         report = json_report(result, exit_code=1)
         assert report["revision"] == 2
@@ -310,7 +304,7 @@ class TestUpgradePython:
         old_python = python_version(project)
         requires_python = read_pyproject(project)["project"]["requires-python"]
 
-        result = invoke("upgrade-python", "-e", "two", version, "--json")
+        result = invoke_cli("upgrade-python", "-e", "two", version, "--json")
 
         report = json_report(result)
         new_python = python_version(project)
@@ -330,7 +324,7 @@ class TestUpgradePython:
         assert f"python=={old_python} → python=={new_python}" in message
 
         # the requested Python version is restored as well
-        result = invoke("restore", "-e", "two", "0", "--json")
+        result = invoke_cli("restore", "-e", "two", "0", "--json")
 
         report = json_report(result)
         assert report["python"] == {"old": new_python, "new": old_python}
@@ -338,9 +332,9 @@ class TestUpgradePython:
         assert pinned(project) == old_pinned
 
         # downgrading works as well, as requires-python was not changed
-        result = invoke("upgrade-python", "-e", "two", version)
+        result = invoke_cli("upgrade-python", "-e", "two", version)
         assert result.exit_code == 0, result.output
-        result = invoke("upgrade-python", "-e", "two", old_pinned)
+        result = invoke_cli("upgrade-python", "-e", "two", old_pinned)
         assert result.exit_code == 0, result.output
         assert python_version(project) == old_python
         assert (
@@ -354,7 +348,7 @@ class TestUpgradePython:
         project = named("two")
         environment.create_env(project, new)
 
-        result = invoke("upgrade-python", "-e", "two", old, "--json")
+        result = invoke_cli("upgrade-python", "-e", "two", old, "--json")
 
         report = json_report(result, exit_code=1)
         assert "uv python pin" in report["error_message"]
@@ -367,7 +361,7 @@ class TestAddPython:
         """Works with a single installed Python as well"""
         current = pinned(project)
 
-        result = invoke("add", "--python", current, "peppercorn", "--json")
+        result = invoke_cli("add", "--python", current, "peppercorn", "--json")
 
         assert result.exit_code == 0, result.output
         # the request is pinned first, uv add then uses the pin
@@ -395,7 +389,7 @@ class TestAddPython:
         old_python = python_version(project)
         requires_python = read_pyproject(project)["project"]["requires-python"]
 
-        result = invoke("add", "-e", "two", "--python", new, "peppercorn", "--json")
+        result = invoke_cli("add", "-e", "two", "--python", new, "peppercorn", "--json")
 
         assert result.exit_code == 0, result.output
         assert f"uv python pin {new}" in result.stderr
@@ -422,7 +416,7 @@ class TestAddPython:
         project = named("two")
         environment.create_env(project, new)
 
-        result = invoke("add", "-e", "two", "--python", old, "peppercorn")
+        result = invoke_cli("add", "-e", "two", "--python", old, "peppercorn")
 
         assert result.exit_code == 1
         assert pinned(project) == new
@@ -436,7 +430,7 @@ class TestUpgradeWithPython:
         """Works with a single installed Python as well"""
         current = pinned(upgradeable_project)
 
-        result = invoke("upgrade", "--python", current, "--json")
+        result = invoke_cli("upgrade", "--python", current, "--json")
 
         assert result.exit_code == 0, result.output
         pin = result.stderr.index(f"uv python pin {current}")
@@ -452,7 +446,7 @@ class TestUpgradeWithPython:
     def test_package_and_request(self, upgradeable_project: UVRevProject) -> None:
         exact = python_version(upgradeable_project)
 
-        result = invoke("upgrade", "peppercorn", "--python", exact, "--json")
+        result = invoke_cli("upgrade", "peppercorn", "--python", exact, "--json")
 
         report = json_report(result)
         assert report["arguments"] == ["peppercorn"]
@@ -465,7 +459,7 @@ class TestUpgradeWithPython:
         current = pinned(upgradeable_project)
         exact = python_version(upgradeable_project)
 
-        result = invoke("upgrade", "--python", exact, "--dry-run", "--json")
+        result = invoke_cli("upgrade", "--python", exact, "--dry-run", "--json")
 
         report = json_report(result)
         assert report["options"] == {"python": exact, "dry_run": True}
@@ -479,7 +473,7 @@ class TestUpgradeWithPython:
     def test_invalid_request(self, upgradeable_project: UVRevProject) -> None:
         current = pinned(upgradeable_project)
 
-        result = invoke("upgrade", "--python", "nonsense")
+        result = invoke_cli("upgrade", "--python", "nonsense")
 
         assert result.exit_code == 1
         assert pinned(upgradeable_project) == current
@@ -491,7 +485,7 @@ class TestUpgradeWithPython:
         environment.create_env(project, old)
         old_python = python_version(project)
 
-        result = invoke("upgrade", "-e", "two", "--python", new, "--json")
+        result = invoke_cli("upgrade", "-e", "two", "--python", new, "--json")
 
         report = json_report(result)
         new_python = python_version(project)
@@ -520,7 +514,7 @@ class TestInterpreterPath:
         exact = python_version(project)
         monkeypatch.chdir(interpreter.parent)
 
-        result = invoke("upgrade-python", f"./{interpreter.name}", "--json")
+        result = invoke_cli("upgrade-python", f"./{interpreter.name}", "--json")
 
         assert result.exit_code == 0, result.output
         assert f"uv python pin {interpreter}" in result.stderr
@@ -541,7 +535,7 @@ class TestInterpreterPath:
         monkeypatch.chdir(interpreter.parent.parent)
         relative = f"{interpreter.parent.name}/{interpreter.name}"
 
-        result = invoke("upgrade", "--python", relative, "--dry-run", "--json")
+        result = invoke_cli("upgrade", "--python", relative, "--dry-run", "--json")
 
         report = json_report(result)
         assert report["options"] == {"python": str(interpreter), "dry_run": True}
@@ -551,7 +545,7 @@ class TestInterpreterPath:
     def test_add_with_path(self, project: UVRevProject) -> None:
         interpreter = real_interpreter(project)
 
-        result = invoke("add", "--python", str(interpreter), "peppercorn", "--json")
+        result = invoke_cli("add", "--python", str(interpreter), "peppercorn", "--json")
 
         report = json_report(result)
         assert report["python_request"]["new"] == str(interpreter)
@@ -570,7 +564,7 @@ class TestInterpreterPath:
         launcher.write_text(f'#!/bin/sh\nexec {interpreter} "$@"\n')
         launcher.chmod(0o755)
 
-        result = invoke("upgrade-python", str(launcher), "--json")
+        result = invoke_cli("upgrade-python", str(launcher), "--json")
 
         report = json_report(result)
         assert report["arguments"] == [str(interpreter)]
@@ -609,7 +603,7 @@ class TestInterpreterPath:
         folder.mkdir()
         path = folder / "python" if kind == "missing" else folder
 
-        result = invoke("upgrade-python", str(path), "--json")
+        result = invoke_cli("upgrade-python", str(path), "--json")
 
         json_report(result, exit_code=1)
         assert pinned(project) == current
@@ -619,7 +613,7 @@ class TestInterpreterPath:
         """env create pins the path itself, not only the minor version"""
         interpreter = real_interpreter(project)
 
-        result = invoke(
+        result = invoke_cli(
             "env", "create", "byPath", "--python", str(interpreter), "--json"
         )
 
@@ -631,7 +625,7 @@ class TestInterpreterPath:
         assert uncommitted(created) == ""
 
         # the same request again is no reason for a warning
-        result = invoke("env", "create", "byPath", "--python", str(interpreter))
+        result = invoke_cli("env", "create", "byPath", "--python", str(interpreter))
         assert result.exit_code == 0
         assert "is ignored" not in result.stderr
 
@@ -640,10 +634,10 @@ class TestInterpreterPath:
         major, minor = map(int, pinned(project).split("."))
         request = f">={major}.{minor},<{major}.{minor + 1}"
 
-        result = invoke("env", "create", "byRange", "--python", request, "--json")
+        result = invoke_cli("env", "create", "byRange", "--python", request, "--json")
 
         report = json_report(result)
         assert report["python_request"] == f">={major}.{minor}, <{major}.{minor + 1}"
 
-        result = invoke("env", "create", "byRange", "--python", request)
+        result = invoke_cli("env", "create", "byRange", "--python", request)
         assert "is ignored" not in result.stderr

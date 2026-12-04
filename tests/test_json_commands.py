@@ -5,15 +5,11 @@ from pathlib import Path
 
 import click
 import pytest
-from click.testing import CliRunner
-from conftest import Invoker, json_report, sample_module
+from conftest import Invoker, invoke_with_verify, json_report, sample_module, unfixable
 
-from uvrev.cli import cli
 from uvrev.protection import unprotect
-from uvrev.reporting import Services
-from uvrev.settings import load_settings
 from uvrev.types import UVRevProject
-from uvrev.verify import Problem, VerifyResult
+from uvrev.verify import VerifyResult
 
 
 class TestEnvCreate:
@@ -210,13 +206,7 @@ class TestVerify:
         assert not extra.exists()
 
     def test_not_fixable(self, synced_project: UVRevProject) -> None:
-        def unfixable(project: UVRevProject, fix: bool) -> VerifyResult:
-            problems = (Problem("modified", Path("broken.py"), None),)
-            return VerifyResult(problems, problems)
-
-        services = Services(load_settings(), verify=unfixable)
-
-        result = CliRunner().invoke(cli, ("verify", "--fix", "--json"), obj=services)
+        result = invoke_with_verify(unfixable, "verify", "--fix", "--json")
 
         data = json_report(result, exit_code=1)
         assert data["error_message"] == "1 problem(s) could not be fixed"
@@ -229,9 +219,7 @@ class TestVerify:
         def failing(project: UVRevProject, fix: bool) -> VerifyResult:
             raise click.ClickException("uv failed")
 
-        services = Services(load_settings(), verify=failing)
-
-        result = CliRunner().invoke(cli, ("verify", "--json"), obj=services)
+        result = invoke_with_verify(failing, "verify", "--json")
 
         data = json_report(result, exit_code=1)
         assert data["error_message"] == "uv failed"

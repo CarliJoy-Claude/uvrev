@@ -2,28 +2,21 @@ import shutil
 from pathlib import Path
 
 import pytest
-from click.testing import CliRunner, Result
-from conftest import SAMPLE, Invoker, json_report, sample_module, writable_paths
+from conftest import (
+    SAMPLE,
+    Invoker,
+    invoke_with_verify,
+    json_report,
+    sample_module,
+    unfixable,
+    writable_paths,
+)
 
 from uvrev import operations
-from uvrev.cli import cli
 from uvrev.commands import TimingLog
 from uvrev.protection import unprotect
-from uvrev.reporting import Services
-from uvrev.settings import load_settings
 from uvrev.types import UVRevProject
 from uvrev.verify import Problem, VerifyResult, file_hash, find_problems, verify
-
-
-def invoke_unfixable(*args: str) -> Result:
-    """Invoke the cli with a verify that always leaves a problem"""
-
-    def unfixable(project: UVRevProject, fix: bool) -> VerifyResult:
-        problems = (Problem("modified", Path("broken.py"), None),)
-        return VerifyResult(problems, problems)
-
-    services = Services(load_settings(), verify=unfixable)
-    return CliRunner().invoke(cli, args=args, obj=services)
 
 
 def kinds(problems: tuple[Problem, ...]) -> set[tuple[str, str | None]]:
@@ -372,7 +365,7 @@ class TestCli:
         assert sample_module(synced_project).exists()
 
     def test_fix_fails(self, synced_project: UVRevProject) -> None:
-        result = invoke_unfixable("verify", "--fix")
+        result = invoke_with_verify(unfixable, "verify", "--fix")
 
         assert result.exit_code == 1
         assert "broken.py: modified" in result.output
@@ -451,7 +444,9 @@ class TestVerifyAfterChange:
 
     def test_fails(self, synced_project: UVRevProject) -> None:
         """Problems that remain fail the command, the report still shows the change"""
-        result = invoke_unfixable("add", "peppercorn", "--verify", "--json")
+        result = invoke_with_verify(
+            unfixable, "add", "peppercorn", "--verify", "--json"
+        )
 
         report = json_report(result, exit_code=1)
         assert "1 problem(s) could not be fixed" in result.stderr
