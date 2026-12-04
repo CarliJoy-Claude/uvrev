@@ -45,7 +45,9 @@ project folder. Environments are uv projects with `[tool.uv] package = false`.
 
 ## Code style
 
-- mypy runs in strict mode: everything is typed, no untyped decorators.
+- mypy runs in strict mode with more error codes (`[tool.mypy]` in
+  `pyproject.toml`, e.g. `explicit-override`: mark overrides with
+  `@typing.override`): everything is typed, no untyped decorators.
 - Many ruff rules are enabled, the security related ones included. Do not
   silence a rule globally; use a targeted `# noqa: <rule>` with a reason
   (it must be on the line ruff reports).

@@ -17,7 +17,7 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from importlib.metadata import Distribution, distributions
 from pathlib import Path
-from typing import Literal
+from typing import Literal, override
 
 from packaging.utils import NormalizedName, canonicalize_name
 
@@ -42,6 +42,7 @@ class Problem:
     path: Path
     package: NormalizedName | None = None
 
+    @override
     def __str__(self) -> str:
         """
         >>> print(Problem("modified", Path("a.py"), NormalizedName("pkg")))

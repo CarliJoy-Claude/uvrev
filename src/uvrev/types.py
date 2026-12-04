@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, NewType, Protocol
+from typing import TYPE_CHECKING, NewType, Protocol, override
 
 from packaging.requirements import Requirement
 from packaging.utils import NormalizedName, canonicalize_name
@@ -165,10 +165,21 @@ class UVRevProject:
 
 
 class NormalizedRequirement(Requirement):
-    """Requirement with normalized name"""
+    """Requirement with normalized name
 
-    name: NormalizedName
+    The name is normalized whenever it is set (``Requirement.__init__`` sets
+    it as well), so it is a ``NormalizedName`` and still accepts any ``str``.
+    """
 
-    def __init__(self, requirement_string: str):
-        super().__init__(requirement_string)
-        self.name = canonicalize_name(self.name)
+    _normalized_name: NormalizedName
+
+    # mypy does not see @override on a property with a setter:
+    # https://github.com/python/mypy/issues/15900
+    @property  # type: ignore[explicit-override]
+    @override
+    def name(self) -> NormalizedName:
+        return self._normalized_name
+
+    @name.setter
+    def name(self, value: str) -> None:
+        self._normalized_name = canonicalize_name(value)

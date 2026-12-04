@@ -12,7 +12,7 @@ The commands themselves are in ``cli.py``, the schema of the reports in
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, NoReturn, Protocol
+from typing import Any, NoReturn, Protocol, override
 
 import click
 from typed_settings.exceptions import TsError
@@ -192,6 +192,7 @@ class ReportingCommand(click.Command):
         self.error_report = error_report
         self.report_options = report_options
 
+    @override
     def invoke(self, ctx: click.Context) -> Any:
         """Run the command, its report is printed when it ended (also by exit).
 
@@ -248,8 +249,9 @@ class ReportingCommand(click.Command):
 class UvrevGroup(click.Group):
     """Group whose commands and subgroups report every failure"""
 
-    command_class = ReportingCommand
-    group_class = type
+    # the types of click.Group: a subclass may set them again
+    command_class: type[click.Command] | None = ReportingCommand
+    group_class: type[click.Group] | type[type] | None = type
 
 
 def report_arguments(ctx: click.Context) -> tuple[str, ...]:

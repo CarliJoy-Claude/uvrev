@@ -10,7 +10,7 @@ This module must not import anything of uvrev (``terminal`` is imported late).
 import shlex
 import subprocess
 from pathlib import Path
-from typing import IO, Any
+from typing import IO, Any, override
 
 import click
 
@@ -18,7 +18,8 @@ import click
 class UvrevError(click.ClickException):
     """A failure found by uvrev itself, shown like its other messages"""
 
-    def show(self, file: IO[Any] | None = None) -> None:  # noqa: ARG002
+    @override
+    def show(self, file: IO[Any] | None = None) -> None:
         # imported late: this module must not depend on other modules of uvrev
         from .terminal import error  # noqa: PLC0415
 
