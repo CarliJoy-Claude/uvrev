@@ -30,12 +30,19 @@ from uvrev.types import Runner, UVRevProject
 from uvrev.verify import Problem, find_problems, verify
 
 
-def marker(synced_project: UVRevProject) -> Marker | None:
-    return read_marker(synced_project.unprotected_marker_path)
+def marker(project: UVRevProject) -> Marker | None:
+    return read_marker(project.unprotected_marker_path)
 
 
-def ctimes(synced_project: UVRevProject) -> dict[Path, int]:
-    venv = synced_project.venv_path
+def changes(project: UVRevProject) -> tuple[Problem, ...]:
+    """The changes since the project was marked"""
+    mark = marker(project)
+    assert mark is not None
+    return changed_since(project, mark.stamp)
+
+
+def ctimes(project: UVRevProject) -> dict[Path, int]:
+    venv = project.venv_path
     return {path: path.lstat().st_ctime_ns for path in (venv, *venv.rglob("*"))}
 
 
@@ -156,18 +163,14 @@ class TestUnprotect:
 
 class TestChangedSince:
     def test_modified(self, unprotected: UVRevProject) -> None:
-        mark = marker(unprotected)
-        assert mark is not None
         sample_module(unprotected).write_text("print('hotfix')")
 
-        problems = changed_since(unprotected, mark.stamp)
+        problems = changes(unprotected)
 
         assert [(p.kind, p.package) for p in problems] == [("modified", SAMPLE)]
 
     def test_mtime_set_back(self, unprotected: UVRevProject) -> None:
         """The ctime counts: it can not be set back like the mtime"""
-        mark = marker(unprotected)
-        assert mark is not None
         before = sample_module(unprotected).stat()
         sample_module(unprotected).write_text("print('hotfix')")
         os.utime(
@@ -175,27 +178,23 @@ class TestChangedSince:
         )
 
         assert sample_module(unprotected).stat().st_mtime_ns == before.st_mtime_ns
-        assert len(changed_since(unprotected, mark.stamp)) == 1
+        assert len(changes(unprotected)) == 1
 
     def test_replaced_file(self, unprotected: UVRevProject, tmp_path: Path) -> None:
         """Editors often write a new file and rename it"""
-        mark = marker(unprotected)
-        assert mark is not None
         new = tmp_path / "simple.py"
         new.write_text("print('hotfix')")
         shutil.move(new, sample_module(unprotected))
 
-        problems = changed_since(unprotected, mark.stamp)
+        problems = changes(unprotected)
 
         assert Problem("modified", sample_module(unprotected), SAMPLE) in problems
 
     def test_deleted_file_and_folder(self, unprotected: UVRevProject) -> None:
-        mark = marker(unprotected)
-        assert mark is not None
         sample_module(unprotected).unlink()
         shutil.rmtree(unprotected.site_packages[0] / "peppercorn")
 
-        problems = changed_since(unprotected, mark.stamp)
+        problems = changes(unprotected)
 
         assert {(p.kind, p.package) for p in problems} == {
             ("missing", SAMPLE),
@@ -204,8 +203,6 @@ class TestChangedSince:
         assert Problem("missing", sample_module(unprotected), SAMPLE) in problems
 
     def test_untracked_and_bytecode(self, unprotected: UVRevProject) -> None:
-        mark = marker(unprotected)
-        assert mark is not None
         site = unprotected.site_packages[0]
         extra = site / "sample" / "extra.py"
         extra.write_text("")
@@ -218,7 +215,7 @@ class TestChangedSince:
         orphan = pycache / "gone.cpython-399.pyc"
         orphan.write_bytes(b"")
 
-        problems = changed_since(unprotected, mark.stamp)
+        problems = changes(unprotected)
 
         assert set(problems) == {
             Problem("untracked", extra),
@@ -232,18 +229,14 @@ class TestChangedSince:
     def test_volatile_venv_file(self, unprotected: UVRevProject, name: str) -> None:
         """uv creates and uses .venv/.lock and rewrites pyvenv.cfg (it stays
         writable in a protected venv), that is no change of the venv"""
-        mark = marker(unprotected)
-        assert mark is not None
         path = unprotected.venv_path / name
         path.write_text(path.read_text() + "\n# changed")
 
-        assert changed_since(unprotected, mark.stamp) == ()
+        assert changes(unprotected) == ()
 
     @pytest.mark.parametrize("name", ["bin/activate", "bin/python"])
     def test_venv_file_changed(self, unprotected: UVRevProject, name: str) -> None:
         """The files of the venv itself are created again"""
-        mark = marker(unprotected)
-        assert mark is not None
         path = unprotected.venv_path / name
         if path.is_symlink():
             target = path.readlink()
@@ -252,29 +245,25 @@ class TestChangedSince:
         else:
             path.write_text(path.read_text() + "\n# changed")
 
-        problems = changed_since(unprotected, mark.stamp)
+        problems = changes(unprotected)
 
         assert Problem("venv_file", unprotected.venv_path.resolve() / name) in problems
 
     @pytest.mark.parametrize("name", ["bin/python", "bin/activate"])
     def test_scripts_folder_changed(self, unprotected: UVRevProject, name: str) -> None:
         """Which files are next to the interpreter depends on the version of uv"""
-        mark = marker(unprotected)
-        assert mark is not None
         path = unprotected.venv_path.resolve() / name
         path.unlink()
 
-        problems = changed_since(unprotected, mark.stamp)
+        problems = changes(unprotected)
 
         assert Problem("venv_file", path.parent) in problems
 
     def test_config_missing(self, unprotected: UVRevProject) -> None:
-        mark = marker(unprotected)
-        assert mark is not None
         path = unprotected.venv_path.resolve() / "pyvenv.cfg"
         path.unlink()
 
-        problems = changed_since(unprotected, mark.stamp)
+        problems = changes(unprotected)
 
         assert problems == (Problem("venv_file", path),)
 
@@ -362,7 +351,7 @@ class TestRepair:
         assert added.parent.resolve() / added.name in result.removed_files
         assert not os.path.lexists(added)
         assert activate.read_text() == original_activate
-        # the prompt (the name of the synced_project) and the interpreter are kept
+        # the prompt (the name of the project) and the interpreter are kept
         assert config.read_text() == original_config
         assert unprotected.interpreter is not None
         assert not pth.exists() or "import os" not in pth.read_text()
@@ -372,7 +361,7 @@ class TestRepair:
         assert marker(unprotected) is None
 
     def test_config_created_again(self, unprotected: UVRevProject) -> None:
-        """Without pyvenv.cfg the prompt is the name of the synced_project"""
+        """Without pyvenv.cfg the prompt is the name of the project"""
         config = unprotected.venv_path / "pyvenv.cfg"
         config.unlink()
 
@@ -615,7 +604,7 @@ class TestCli:
     ) -> None:
         mark = marker(unprotected)
 
-        def unfixable(synced_project: UVRevProject) -> tuple[Problem, ...]:
+        def unfixable(project: UVRevProject) -> tuple[Problem, ...]:
             return (Problem("modified", Path("broken.py")),)
 
         result = verify(unprotected, fix=True, find=unfixable)

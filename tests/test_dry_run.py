@@ -1,6 +1,5 @@
 """--dry-run reports what a command would change without touching anything"""
 
-from pathlib import Path
 from typing import Any
 
 from click.testing import Result
@@ -267,9 +266,7 @@ class TestUpgradePython:
 
             assert preview_python(upgradeable_project, scratch) == recorded
 
-    def test_no_recorded_version(
-        self, upgradeable_project: UVRevProject, tmp_path: Path
-    ) -> None:
+    def test_no_recorded_version(self, upgradeable_project: UVRevProject) -> None:
         """Environments of old versions have no recorded interpreter version"""
         upgradeable_project.python_lock_path.unlink()
         upgradeable_project.python_version_path.unlink()

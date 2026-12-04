@@ -560,14 +560,14 @@ class TestRunTool:
         with pytest.raises(ToolError, match="COMMAND must be the name"):
             run_tool(
                 command,
-                (),
-                "my-tool==1.0",
-                (),
-                None,
-                False,
-                Settings(),
-                SubprocessRunner(),
-                TimingLog(),
+                args=(),
+                from_spec="my-tool==1.0",
+                extras=(),
+                python=None,
+                refresh=False,
+                settings=Settings(),
+                runner=SubprocessRunner(),
+                timings=TimingLog(),
             )
 
     def test_cli_error(self) -> None:

@@ -1,3 +1,5 @@
+"""The project and the normalized requirement"""
+
 from pathlib import Path
 
 import pytest
@@ -8,20 +10,16 @@ from uvrev.types import NormalizedRequirement, UVRevProject
 class TestUVRevProject:
     """Tests for UVRevProject dataclass."""
 
-    # Directory doesn't exist
     def test_not_exists_no_directory(self, project: UVRevProject) -> None:
         """Non-existent directory."""
-
         assert not project.exists()
 
-    # Directory exists but no pyproject.toml
     def test_not_exists_no_pyproject(self, project: UVRevProject) -> None:
         """Directory exists but no pyproject.toml."""
         project.project_path.mkdir(parents=True)
 
         assert not project.exists()
 
-    # Both exist and not a package
     def test_exists(self, project: UVRevProject) -> None:
         """Both directory and pyproject.toml exist."""
         project.project_path.mkdir(parents=True)
@@ -29,7 +27,6 @@ class TestUVRevProject:
 
         assert project.exists() is True
 
-    # Properties return correct paths
     def test_properties(self, project: UVRevProject, project_path: Path) -> None:
         """Properties return correct paths."""
         assert project.pyproject_path == project_path / "pyproject.toml"
@@ -39,7 +36,6 @@ class TestUVRevProject:
 class TestNormalizedRequirement:
     """Tests for NormalizedRequirement class."""
 
-    # Names are canonicalized
     @pytest.mark.parametrize(
         ("req_string", "expected_name"),
         [
@@ -58,16 +54,6 @@ class TestNormalizedRequirement:
 
         assert req.name == expected_name
 
-    # Different variants normalize to same value
-    def test_variant_equivalence(self) -> None:
-        """Different variants normalize to same value."""
-        req1 = NormalizedRequirement("Scikit-Learn>=1.0")
-        req2 = NormalizedRequirement("scikit_learn>=1.0")
-        req3 = NormalizedRequirement("SCIKIT_LEARN>=1.0")
-
-        assert req1.name == req2.name == req3.name
-
-    # Specifiers are preserved
     @pytest.mark.parametrize(
         ("req_string", "expected_specifier"),
         [

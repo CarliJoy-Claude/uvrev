@@ -310,7 +310,7 @@ class TestVerifyFix:
     def test_keeps_file_in_linked_folder(
         self, synced_project: UVRevProject, link: str, target: str
     ) -> None:
-        """--fix removed files that RECORD lists in a folder that is a link"""
+        """--fix keeps files that RECORD lists in a folder that is a link"""
         library = add_library_via_link(synced_project, link, target)
 
         result = verify(synced_project, fix=True)

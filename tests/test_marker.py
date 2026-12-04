@@ -50,7 +50,6 @@ class TestReadWrite:
         marker = read_marker(path)
 
         assert marker == Marker("undefined")
-        assert marker is not None
         assert not marker.is_defined
 
     def test_leftover_temporary_file(self, path: Path) -> None:
@@ -127,11 +126,8 @@ class TestUninterrupted:
         with uninterrupted():
             os.kill(os.getpid(), signal.SIGINT)
             os.kill(os.getpid(), signal.SIGTERM)
-            # give the signals time to arrive
+            # give the signals time to arrive: the test would end here
             time.sleep(0.05)
-            survived = True
-
-        assert survived
 
     def test_restored_afterwards(self) -> None:
         before = signal.getsignal(signal.SIGINT)

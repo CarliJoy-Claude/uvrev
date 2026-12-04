@@ -330,7 +330,7 @@ class TestHappyPath:
         assert "'nope' is not a console script of uvrev-fx-app==1.0" in result.stderr
         assert "Available: fx-other, uvrev-fx-app" in result.stderr
 
-    def test_python(self, capfd: pytest.CaptureFixture[str], tool_env: Path) -> None:
+    def test_python(self, tool_env: Path) -> None:
         python = f"{sys.version_info.major}.{sys.version_info.minor}"
         result = run("--python", python, "uvrev-fx-app")
         assert result.exit_code == 0, result.output

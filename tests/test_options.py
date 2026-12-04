@@ -1,3 +1,5 @@
+"""The options shared by the commands: --env and the base folder"""
+
 import sys
 from pathlib import Path
 
@@ -10,9 +12,6 @@ from uvrev.options import env_option_callback, get_base_dir
 
 
 class TestEnvOptionCallback:
-    """Tests for get_project function."""
-
-    # Various naming conventions
     @pytest.mark.parametrize(
         "project_name",
         [
@@ -30,7 +29,7 @@ class TestEnvOptionCallback:
         assert project.project_path.name == project_name
 
     def test_selected_missing(self, fake_basedir: Path) -> None:
-        """Raise exception if default env is missing"""
+        """Raise exception if the selected env is missing"""
         with pytest.raises(click.BadParameter, match=r"'foobar' does not exist"):
             env_option_callback(None, None, "foobar")
 
@@ -48,6 +47,7 @@ class TestEnvOptionCallback:
     def test_default_use_venv(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
+        """An activated uvrev env is the default"""
         create_fake_env(tmp_path)
         monkeypatch.setenv("VIRTUAL_ENV", str(tmp_path / ".venv"))
         project = env_option_callback(None, None, None)
@@ -56,9 +56,7 @@ class TestEnvOptionCallback:
     def test_default_ignore_own_venv(
         self, monkeypatch: pytest.MonkeyPatch, fake_basedir: Path
     ) -> None:
-        """
-        If the VIRTUAL_ENV is identical to the currently active env, ignore it
-        """
+        """The venv running uvrev itself is ignored"""
         create_fake_env(fake_basedir / constants.DEFAULT_ENV)
         monkeypatch.setenv("VIRTUAL_ENV", sys.prefix)
         project = env_option_callback(None, None, None)
@@ -67,9 +65,7 @@ class TestEnvOptionCallback:
     def test_ignore_if_env_is_package(
         self, fake_basedir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """
-        If project is a packages it is not most likely not an uvrev env but a normal uv project
-        """
+        """A package is most likely no uvrev env, but a normal uv project"""
         active_env = tmp_path / "active"
         create_fake_env(active_env, is_package=True)
         create_fake_env(fake_basedir / "base", is_package=False)
