@@ -53,6 +53,21 @@ class TestUnknownEnvironment:
         }
         assert report["revision"] is None
 
+    def test_path(
+        self,
+        invoke: Invoker,
+        fake_basedir: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The report has the path the environment would have, not one in the working directory"""
+        monkeypatch.chdir(tmp_path)
+
+        result = invoke("protect", "-e", "nope", "--json")
+
+        assert result.exit_code == 1, result.output
+        assert json.loads(result.stdout)["path"] == str(fake_basedir / "nope" / ".venv")
+
     def test_without_json(self, invoke: Invoker, fake_basedir: Path) -> None:
         """Without --json it is a usage error like before"""
         result = invoke("add", "-e", "nope", "six")

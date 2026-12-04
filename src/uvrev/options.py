@@ -105,8 +105,9 @@ def env_option_callback(
         # raised by ReportingCommand.invoke, the command is not executed
         ctx.meta[constants.DEFERRED_ERROR] = e
         # a placeholder: the command is not executed, only its failure reported
+        # (with the path the environment would have)
         return UVRevProject(
-            Path(value or constants.DEFAULT_ENV),
+            get_base_dir() / (value or constants.DEFAULT_ENV),
             get_settings_or_defaults(ctx),
             get_runner_or_default(ctx),
             get_timings(ctx),
