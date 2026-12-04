@@ -61,14 +61,24 @@ UV_FOLDERS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
 
 
 @pytest.fixture(scope="session")
-def uv_folders() -> dict[str, str]:
-    """The cache and the managed Pythons of uv, before the XDG folders are isolated"""
-    return {
+def uv_folders(
+    worker_id: str, tmp_path_factory: pytest.TempPathFactory
+) -> dict[str, str]:
+    """The cache and the managed Pythons of uv, before the XDG folders are isolated
+
+    Every worker of pytest-xdist gets its own cache: a repair removes the
+    package it reinstalls from the cache (``uv cache clean --force``), also
+    while another worker installs it.
+    """
+    folders = {
         name: subprocess.run(
             ("uv", *args), capture_output=True, text=True, check=True
         ).stdout.strip()
         for name, args in UV_FOLDERS.items()
     }
+    if worker_id != "master":
+        folders["UV_CACHE_DIR"] = str(tmp_path_factory.getbasetemp() / "uv-cache")
+    return folders
 
 
 @pytest.fixture(autouse=True)

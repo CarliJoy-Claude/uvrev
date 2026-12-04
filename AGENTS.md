@@ -23,6 +23,10 @@ project folder. Environments are uv projects with `[tool.uv] package = false`.
   current state is green.
 - Validate before every commit with `prek run --all-files`
   (ruff format, ruff check, mypy strict, doctests, tests, 100% coverage).
+  The hooks are in `prek.toml`: hooks with the same `priority` run at the same
+  time (first the hooks that change files, then all checks and tests, then
+  the coverage report). The tests run in parallel with pytest-xdist
+  (`--numprocesses=auto`), coverage measures the workers (`patch = ["subprocess"]`).
 - Run it like CI as well: uv version from `.gitlab-ci.yml`, `UV_LOCKED=true`,
   on the lowest and highest Python of the matrix (e.g. `UV_PYTHON=3.12` and `3.15`),
   and once as a normal user with a system Python (`UV_PYTHON_PREFERENCE=system`,
@@ -124,6 +128,11 @@ project folder. Environments are uv projects with `[tool.uv] package = false`.
 - Tests use `UV_LINK_MODE=copy` (`tests/conftest.py`), so they never change
   the real uv cache. A test that needs uv's default hardlinks must use a
   private cache (`UV_CACHE_DIR` in `tmp_path`).
+- With pytest-xdist, every worker has its own uv cache (`uv_folders` in
+  `tests/conftest.py`): a repair removes the package it reinstalls from the
+  cache (`uv cache clean --force`), which broke the installs of the same
+  package in other workers. Without xdist, the tests use the cache of the user.
+  Tests must not share any other state across workers either (only `tmp_path`).
 - The tests run under `uv run`, which holds a shared lock on the uv cache:
   a uv command that needs an exclusive lock (e.g. `uv cache clean` without
   `--force`) waits forever. Run long test commands with a timeout.

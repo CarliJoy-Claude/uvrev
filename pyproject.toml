@@ -57,6 +57,7 @@ dev = [
     "mypy>=1.19.1",
     "prek>=0.5.7",
     "pytest>=9.0.2",
+    "pytest-xdist>=3.8.0",
     "ruff>=0.14.11",
 ]
 # Sign releases in CI: PEP 740 attestations for PyPI
@@ -76,6 +77,8 @@ markers = [
 branch = true
 source = ["src", "tests"]
 parallel = true
+# measure the workers of pytest-xdist as well
+patch = ["subprocess"]
 
 # CI tests the installed (non-editable) package: report its files as src/uvrev
 [tool.coverage.paths]
