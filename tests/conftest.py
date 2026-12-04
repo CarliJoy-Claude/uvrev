@@ -61,9 +61,7 @@ UV_FOLDERS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
 
 
 @pytest.fixture(scope="session")
-def uv_folders(
-    worker_id: str, tmp_path_factory: pytest.TempPathFactory
-) -> dict[str, str]:
+def uv_folders(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]:
     """The cache and the managed Pythons of uv, before the XDG folders are isolated
 
     Every worker of pytest-xdist gets its own cache: a repair removes the
@@ -76,7 +74,9 @@ def uv_folders(
         ).stdout.strip()
         for name, args in UV_FOLDERS.items()
     }
-    if worker_id != "master":
+    # set in the workers of pytest-xdist (its fixture worker_id is missing
+    # if the tests run without the plugin: -p no:xdist)
+    if os.environ.get("PYTEST_XDIST_WORKER", ""):
         folders["UV_CACHE_DIR"] = str(tmp_path_factory.getbasetemp() / "uv-cache")
     return folders
 

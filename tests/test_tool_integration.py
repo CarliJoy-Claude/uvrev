@@ -382,8 +382,8 @@ class TestRefused:
         """Case 5: the lock was stale when the wheel was built"""
         result = run("uvrev-fx-stale")
         assert result.exit_code == 1
-        # uv's own message is shown
-        assert "`--locked` was provided" in result.stderr
+        # uv's own message is shown: uv wraps it depending on the environment
+        assert "`--locked` was provided" in " ".join(result.stderr.split())
         assert "the lock was outdated when the release was built" in result.stderr
         assert tool_dirs(tool_env, "uvrev-fx-stale") == ()
 
