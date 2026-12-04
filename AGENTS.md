@@ -75,6 +75,9 @@ project folder. Environments are uv projects with `[tool.uv] package = false`.
 - All constants live in `constants.py`, also if only one module uses them.
   A value that depends on the environment at the time of the call is a
   function there (`config_file()`: the tests change `XDG_CONFIG_HOME`).
+- Every constant is annotated with `Final` and its type, e.g.
+  `MAIN_TIMING: Final[str] = "main()"`. ruff has no rule for this:
+  `tests/test_constants.py` checks every module-level UPPER_CASE name.
 - `constants.py` and `exceptions.py` import nothing of uvrev and must stay
   that way (`tests/test_layers.py`). An exception gets what it needs as an
   argument, or imports late within a method (`terminal` in `UvrevError.show`).
