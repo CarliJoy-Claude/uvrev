@@ -276,12 +276,15 @@ def list_projects(base_dir: Path) -> tuple[str, ...]:
         base_dir: Base directory containing projects.
 
     Returns:
-        List of project names.
+        The project names, sorted (the order of the folders depends on the
+        filesystem).
     """
     if not base_dir.exists():
         return ()
     return tuple(
-        p.name
-        for p in base_dir.iterdir()
-        if p.is_dir() and (p / constants.PYPROJECT_FILE).exists()
+        sorted(
+            p.name
+            for p in base_dir.iterdir()
+            if p.is_dir() and (p / constants.PYPROJECT_FILE).exists()
+        )
     )

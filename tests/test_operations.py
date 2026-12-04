@@ -23,15 +23,15 @@ class TestListProjects:
     # Multiple valid projects
     def test_with_valid_projects(self, tmp_path: Path) -> None:
         """Lists all valid projects."""
-        for name in ["proj1", "proj2", "proj3"]:
+        for name in ["proj2", "proj3", "proj1"]:
             proj_dir = tmp_path / name
             proj_dir.mkdir()
             (proj_dir / "pyproject.toml").write_text("[project]\nname = 'test'")
 
         projects = list_projects(tmp_path)
 
-        assert len(projects) == 3
-        assert set(projects) == {"proj1", "proj2", "proj3"}
+        # sorted, whatever order the filesystem has
+        assert projects == ("proj1", "proj2", "proj3")
 
     # Excludes directories without pyproject.toml
     def test_excludes_invalid(self, tmp_path: Path) -> None:

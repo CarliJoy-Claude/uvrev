@@ -607,7 +607,7 @@ def unprotect(ctx: click.Context, project: UVRevProject, as_json: bool) -> None:
     if others:
         warning(
             "There are other environments: "
-            f"{', '.join(sorted(others))}. Files of the same package are shared, "
+            f"{', '.join(others)}. Files of the same package are shared, "
             "so a file changed here is changed there as well and stays changed "
             "there. Run 'uvrev verify --fix' for them afterwards."
         )
