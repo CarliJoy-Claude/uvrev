@@ -38,23 +38,96 @@ def kinds(problems: tuple[Problem, ...]) -> set[tuple[str, str | None]]:
     return {(problem.kind, problem.package) for problem in problems}
 
 
-def add_library_via_link(project: UVRevProject) -> Path:
-    """Install a file like blosc does: RECORD lists it in lib64, a link to lib.
+def link_folder(venv: Path, link: str, target: str) -> None:
+    """Make the folder ``link`` of a venv a link to ``target`` (e.g. lib64 → lib).
+
+    A link that exists is removed first. If both are folders, the files of
+    ``link`` are copied into ``target``: a file that exists in both is an error.
+
+    Raises:
+        FileExistsError: If a file would be overwritten.
+    """
+    for name in (link, target):
+        if (venv / name).is_symlink():
+            (venv / name).unlink()
+    source, destination = venv / link, venv / target
+    if not destination.exists():
+        source.rename(destination)
+    elif source.exists():
+        for file in sorted(path for path in source.rglob("*") if not path.is_dir()):
+            copy = destination / file.relative_to(source)
+            if copy.exists() or copy.is_symlink():
+                raise FileExistsError(copy)
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(file, copy, follow_symlinks=False)
+        shutil.rmtree(source)
+    source.symlink_to(target)
+
+
+# (link, target): uv links lib64 to lib, other venvs the other way round
+LINKED_FOLDERS = [
+    pytest.param("lib64", "lib", id="lib64->lib"),
+    pytest.param("lib", "lib64", id="lib->lib64"),
+]
+
+
+def add_library_via_link(project: UVRevProject, link: str, target: str) -> Path:
+    """Install a file like blosc does: RECORD lists it in the folder that is a link.
 
     Returns:
-        The real path of the file (in lib).
+        The real path of the file.
     """
     unprotect(project)
     venv = project.venv_path
-    if not (venv / "lib64").exists():
-        (venv / "lib64").symlink_to("lib")
-    library = venv / "lib" / "libsample.so"
+    link_folder(venv, link, target)
+    library = venv / target / "libsample.so"
     library.write_bytes(b"library")
     record = next(project.site_packages[0].glob("sampleproject-*.dist-info")) / "RECORD"
     digest = file_hash(library, "sha256")
     with record.open("a") as file:
-        file.write(f"../../../lib64/libsample.so,sha256={digest},7\n")
+        file.write(f"../../../{link}/libsample.so,sha256={digest},7\n")
     return library
+
+
+class TestLinkFolder:
+    """The helper of the tests that link lib and lib64"""
+
+    @pytest.mark.parametrize(("link", "target"), LINKED_FOLDERS)
+    def test_merge(self, tmp_path: Path, link: str, target: str) -> None:
+        (tmp_path / link / "sub").mkdir(parents=True)
+        (tmp_path / link / "sub" / "a").write_text("a")
+        (tmp_path / target).mkdir()
+        (tmp_path / target / "b").write_text("b")
+
+        link_folder(tmp_path, link, target)
+
+        assert (tmp_path / link).readlink() == Path(target)
+        assert sorted(p.name for p in (tmp_path / target).rglob("*")) == [
+            "a",
+            "b",
+            "sub",
+        ]
+
+    @pytest.mark.parametrize(("link", "target"), LINKED_FOLDERS)
+    def test_reverse_link(self, tmp_path: Path, link: str, target: str) -> None:
+        (tmp_path / link).mkdir()
+        (tmp_path / link / "a").write_text("a")
+        (tmp_path / target).symlink_to(link)
+
+        link_folder(tmp_path, link, target)
+
+        assert (tmp_path / link).readlink() == Path(target)
+        assert (tmp_path / target / "a").read_text() == "a"
+
+    def test_no_overwrite(self, tmp_path: Path) -> None:
+        for name in ("lib", "lib64"):
+            (tmp_path / name).mkdir()
+            (tmp_path / name / "a").write_text(name)
+
+        with pytest.raises(FileExistsError):
+            link_folder(tmp_path, "lib64", "lib")
+
+        assert (tmp_path / "lib" / "a").read_text() == "lib"
 
 
 class TestFindProblems:
@@ -97,15 +170,21 @@ class TestFindProblems:
         script = synced_project.site_packages[0].parents[2] / "bin" / "sample"
         assert Problem("missing", script, SAMPLE) in problems
 
-    def test_file_in_linked_folder(self, synced_project: UVRevProject) -> None:
-        """A file in lib64 (a link to lib) is the same file as in lib"""
-        add_library_via_link(synced_project)
+    @pytest.mark.parametrize(("link", "target"), LINKED_FOLDERS)
+    def test_file_in_linked_folder(
+        self, synced_project: UVRevProject, link: str, target: str
+    ) -> None:
+        """A file in a folder that is a link (e.g. lib64 → lib) is the same file as in the target"""
+        add_library_via_link(synced_project, link, target)
 
         assert find_problems(synced_project) == ()
 
-    def test_missing_in_linked_folder(self, synced_project: UVRevProject) -> None:
+    @pytest.mark.parametrize(("link", "target"), LINKED_FOLDERS)
+    def test_missing_in_linked_folder(
+        self, synced_project: UVRevProject, link: str, target: str
+    ) -> None:
         """A missing file is reported by its real path"""
-        library = add_library_via_link(synced_project)
+        library = add_library_via_link(synced_project, link, target)
         library.unlink()
 
         problems = find_problems(synced_project)
@@ -196,9 +275,12 @@ class TestVerifyFix:
         assert "changed" not in module(synced_project).read_text()
         assert writable_paths(synced_project.venv_path) == ()
 
-    def test_keeps_file_in_linked_folder(self, synced_project: UVRevProject) -> None:
-        """--fix removed files in lib that RECORD lists in lib64"""
-        library = add_library_via_link(synced_project)
+    @pytest.mark.parametrize(("link", "target"), LINKED_FOLDERS)
+    def test_keeps_file_in_linked_folder(
+        self, synced_project: UVRevProject, link: str, target: str
+    ) -> None:
+        """--fix removed files that RECORD lists in a folder that is a link"""
+        library = add_library_via_link(synced_project, link, target)
 
         result = verify(synced_project, fix=True)
 
