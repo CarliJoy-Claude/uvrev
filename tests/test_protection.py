@@ -234,7 +234,8 @@ class TestCli:
 
         result = invoke("unprotect")
 
-        assert "protects it again" not in result.output
+        assert result.exit_code == 0
+        assert "The next change of the environment repairs it again." in result.output
 
     def test_chmod_missing(
         self,

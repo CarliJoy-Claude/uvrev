@@ -46,15 +46,23 @@ class TestUV:
         assert environ["VIRTUAL_ENV"] == "/home/user/.venv"
 
     def test_virtual_env_ignored(
-        self, project: UVRevProject, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self,
+        project: UVRevProject,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capfd: pytest.CaptureFixture[str],
     ) -> None:
-        """A really activated other venv does not change the project's venv"""
-        monkeypatch.setenv("VIRTUAL_ENV", str(tmp_path / "other" / ".venv"))
+        """A really activated other venv is not used, uv does not warn about it"""
+        other = tmp_path / "other" / ".venv"
+        monkeypatch.setenv("VIRTUAL_ENV", str(other))
         project.project_path.mkdir(parents=True)
+        uv("init", "--bare", "--no-workspace", ".", project=project)
 
-        output = uv("--version", project=project, capture_output=True)
+        uv("sync", project=project)
 
-        assert output.startswith("uv ")
+        assert project.venv_path.is_dir()
+        assert not other.exists()
+        assert "VIRTUAL_ENV" not in capfd.readouterr().err
 
 
 class TestTimings:
