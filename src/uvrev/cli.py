@@ -305,8 +305,7 @@ def remove(
         return
     if outcome.change.created:
         success(
-            f"Removed {' '.join(packages)}.  "
-            f"Created revision {outcome.change.revision}."
+            f"Removed {' '.join(packages)}. Created revision {outcome.change.revision}."
         )
     else:
         success("Nothing to remove.")
@@ -438,7 +437,7 @@ def list_packages(project: UVRevProject) -> None:
     click.echo("Installed packages:")
     for pkg, version, in_pyproject_toml in all_packages:
         click.secho(
-            f"  • {pkg}=={version} {'[dep]' if in_pyproject_toml else ''}",
+            f"  • {pkg}=={version}{' [dep]' if in_pyproject_toml else ''}",
             bold=in_pyproject_toml,
         )
 
