@@ -99,9 +99,7 @@ class ToolRequest:
 
     @property
     def python_args(self) -> tuple[str, ...]:
-        if self.python is None:
-            return ()
-        return ("--python", self.python)
+        return python_args(self.python)
 
     @property
     def key(self) -> str:
@@ -155,6 +153,15 @@ class Receipt:
         tmp = directory / f"{constants.RECEIPT_NAME}.tmp"
         tmp.write_text(json.dumps(asdict(self), indent=2) + "\n")
         tmp.replace(directory / constants.RECEIPT_NAME)
+
+
+def python_args(python: str | None) -> tuple[str, ...]:
+    """The arguments of uv for a Python request
+
+    >>> python_args("3.13"), python_args(None)
+    (('--python', '3.13'), ())
+    """
+    return () if python is None else ("--python", python)
 
 
 def is_url_or_path(spec: str) -> bool:
@@ -472,9 +479,6 @@ def uv_environment(venv: Path | None = None) -> Mapping[str, str]:
 
 def resolve_version(name: NormalizedName, python: str | None, uv: UvRunner) -> Version:
     """Resolve the latest version with uv's index configuration and credentials"""
-    python_args: tuple[str, ...] = ()
-    if python is not None:
-        python_args = ("--python", python)
     output = uv(
         "pip",
         "compile",
@@ -483,7 +487,7 @@ def resolve_version(name: NormalizedName, python: str | None, uv: UvRunner) -> V
         "--no-header",
         "--no-annotate",
         "--quiet",
-        *python_args,
+        *python_args(python),
         env=uv_environment(),
         stdin=f"{name}\n",
         capture_stdout=True,
