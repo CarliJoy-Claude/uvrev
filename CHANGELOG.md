@@ -11,7 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The package contains the module `uvrev.testing_helpers`: helpers for the tests of uvrev,
   which run with `--import-mode=importlib` now. It is no API, uvrev itself never imports it.
 
-## [0.8] (2026-12-03)
+## [0.8] (2026-12-05)
 
 ### Added
 
