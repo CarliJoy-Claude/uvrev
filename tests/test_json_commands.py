@@ -7,7 +7,7 @@ from typing import Any
 import click
 import pytest
 from click.testing import CliRunner, Result
-from conftest import Invoker
+from conftest import Invoker, sample_module
 
 from uvrev.cli import cli
 from uvrev.protection import unprotect
@@ -37,10 +37,6 @@ def report(result: Result, exit_code: int = 0) -> dict[str, Any]:
     assert data["status"] == ("error" if exit_code else "success")
     assert (data["error_message"] is None) is (exit_code == 0)
     return data
-
-
-def module(project: UVRevProject) -> Path:
-    return project.site_packages[0] / "sample" / "simple.py"
 
 
 class TestEnvCreate:
@@ -144,7 +140,7 @@ class TestProtect:
 
     def test_repair(self, invoke: Invoker, synced_project: UVRevProject) -> None:
         report(invoke("unprotect", "--json"))
-        module(synced_project).write_text("print('hotfix')")
+        sample_module(synced_project).write_text("print('hotfix')")
         extra = synced_project.site_packages[0] / "extra.py"
         extra.write_text("")
 
@@ -186,10 +182,10 @@ class TestVerify:
         self, invoke: Invoker, synced_project: UVRevProject
     ) -> None:
         unprotect(synced_project)
-        module(synced_project).write_text("print('changed')")
+        sample_module(synced_project).write_text("print('changed')")
         modified = {
             "kind": "modified",
-            "path": str(module(synced_project)),
+            "path": str(sample_module(synced_project)),
             "package": "sampleproject",
             "is_warning": False,
         }

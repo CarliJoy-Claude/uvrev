@@ -8,6 +8,7 @@ from typing import Protocol
 
 import pytest
 from click.testing import CliRunner, Result
+from packaging.utils import NormalizedName
 from platformdirs import user_cache_path, user_data_path
 
 import uvrev.cli
@@ -231,3 +232,21 @@ def permissions(venv: Path) -> dict[Path, int]:
     """The mode of all files and folders of a venv (links are skipped)"""
     paths = (venv, *venv.rglob("*")) if venv.is_dir() else ()
     return {path: path.lstat().st_mode for path in paths if not path.is_symlink()}
+
+
+SAMPLE = NormalizedName("sampleproject")
+
+
+def sample_module(project: UVRevProject) -> Path:
+    """A file of sampleproject in the venv of the project"""
+    return project.site_packages[0] / "sample" / "simple.py"
+
+
+def create_fake_env(path: Path, is_package: bool = False) -> None:
+    """The files that make a folder an environment, without running uv"""
+    path.mkdir(parents=True, exist_ok=True)
+    (path / constants.LOCK_FILE).touch()
+    if is_package:
+        (path / constants.PYPROJECT_FILE).touch()
+    else:
+        (path / constants.PYPROJECT_FILE).write_text("[tool.uv]\npackage = false\n")

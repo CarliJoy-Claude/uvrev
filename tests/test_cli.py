@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 from click.testing import Result
-from conftest import Invoker, writable_paths
+from conftest import Invoker, create_fake_env, writable_paths
 from packaging.utils import canonicalize_name
 from packaging.version import Version
 
@@ -20,12 +20,6 @@ from uvrev.parser import parse_uv_lock_packages
 from uvrev.revisions import show_history
 from uvrev.settings import Settings
 from uvrev.types import Runner, UVRevProject
-
-
-def create_fake_env(path: Path) -> None:
-    path.mkdir(parents=True, exist_ok=True)
-    (path / constants.LOCK_FILE).touch()
-    (path / constants.PYPROJECT_FILE).write_text("[tool.uv]\npackage = false\n")
 
 
 def parse_report(result: Result) -> dict[str, Any]:

@@ -4,8 +4,7 @@ from pathlib import Path
 
 import pytest
 from click.testing import CliRunner, Result
-from conftest import Invoker, writable_paths
-from packaging.utils import NormalizedName
+from conftest import SAMPLE, Invoker, sample_module, writable_paths
 
 from uvrev import operations
 from uvrev.cli import cli
@@ -15,8 +14,6 @@ from uvrev.reporting import Services
 from uvrev.settings import load_settings
 from uvrev.types import UVRevProject
 from uvrev.verify import Problem, VerifyResult, file_hash, find_problems, verify
-
-SAMPLE = NormalizedName("sampleproject")
 
 
 def invoke_unfixable(*args: str) -> Result:
@@ -28,10 +25,6 @@ def invoke_unfixable(*args: str) -> Result:
 
     services = Services(load_settings(), verify=unfixable)
     return CliRunner().invoke(cli, args=args, obj=services)
-
-
-def module(project: UVRevProject) -> Path:
-    return project.site_packages[0] / "sample" / "simple.py"
 
 
 def kinds(problems: tuple[Problem, ...]) -> set[tuple[str, str | None]]:
@@ -137,15 +130,15 @@ class TestFindProblems:
 
     def test_modified(self, synced_project: UVRevProject) -> None:
         unprotect(synced_project)
-        module(synced_project).write_text("print('changed')")
+        sample_module(synced_project).write_text("print('changed')")
 
         problems = find_problems(synced_project)
 
-        assert problems == (Problem("modified", module(synced_project), SAMPLE),)
+        assert problems == (Problem("modified", sample_module(synced_project), SAMPLE),)
 
     def test_same_size_modified(self, synced_project: UVRevProject) -> None:
         """A change keeping the size is found by the hash"""
-        path = module(synced_project)
+        path = sample_module(synced_project)
         content = path.read_bytes()
         unprotect(synced_project)
         path.write_bytes(content.swapcase())
@@ -154,11 +147,11 @@ class TestFindProblems:
 
     def test_missing(self, synced_project: UVRevProject) -> None:
         unprotect(synced_project)
-        module(synced_project).unlink()
+        sample_module(synced_project).unlink()
 
         problems = find_problems(synced_project)
 
-        assert Problem("missing", module(synced_project), SAMPLE) in problems
+        assert Problem("missing", sample_module(synced_project), SAMPLE) in problems
 
     def test_missing_script(self, synced_project: UVRevProject) -> None:
         """Entries outside of site-packages like ../../../bin/sample are checked"""
@@ -249,7 +242,7 @@ def hardlinked_project(
     monkeypatch.setenv("UV_LINK_MODE", "hardlink")
     monkeypatch.setenv("UV_CACHE_DIR", str(tmp_path / "uv-cache"))
     operations.sync_packages(sample_project)
-    assert module(sample_project).stat().st_nlink > 1, "not hardlinked"
+    assert sample_module(sample_project).stat().st_nlink > 1, "not hardlinked"
     return sample_project
 
 
@@ -261,19 +254,19 @@ class TestPoisonedCache:
 
     def test_fix(self, hardlinked_project: UVRevProject) -> None:
         unprotect(hardlinked_project)
-        module(hardlinked_project).write_text("print('poisoned')")
+        sample_module(hardlinked_project).write_text("print('poisoned')")
 
         result = verify(hardlinked_project, fix=True)
 
         assert result.remaining == ()
         assert result.fixed
-        assert "poisoned" not in module(hardlinked_project).read_text()
+        assert "poisoned" not in sample_module(hardlinked_project).read_text()
 
 
 class TestVerifyFix:
     def test_fix(self, synced_project: UVRevProject) -> None:
         unprotect(synced_project)
-        module(synced_project).write_text("print('changed')")
+        sample_module(synced_project).write_text("print('changed')")
         (synced_project.venv_path / "bin" / "sample").unlink()
         for path in synced_project.site_packages[0].glob("peppercorn*"):
             shutil.rmtree(path)
@@ -286,8 +279,11 @@ class TestVerifyFix:
         assert result.remaining == ()
         assert not extra.exists()
         assert result.fixed
-        assert Problem("modified", module(synced_project), SAMPLE) in result.problems
-        assert "changed" not in module(synced_project).read_text()
+        assert (
+            Problem("modified", sample_module(synced_project), SAMPLE)
+            in result.problems
+        )
+        assert "changed" not in sample_module(synced_project).read_text()
         assert writable_paths(synced_project.venv_path) == ()
 
     @pytest.mark.parametrize(
@@ -341,7 +337,7 @@ class TestCli:
 
     def test_problems(self, invoke: Invoker, synced_project: UVRevProject) -> None:
         unprotect(synced_project)
-        module(synced_project).unlink()
+        sample_module(synced_project).unlink()
 
         result = invoke("verify")
 
@@ -366,7 +362,7 @@ class TestCli:
 
     def test_fix(self, invoke: Invoker, synced_project: UVRevProject) -> None:
         unprotect(synced_project)
-        module(synced_project).unlink()
+        sample_module(synced_project).unlink()
 
         result = invoke("verify", "--fix")
 
@@ -374,7 +370,7 @@ class TestCli:
         # the cache entry might be poisoned as well, it is removed first
         assert "uv cache clean --force sampleproject" in result.output
         assert "--reinstall-package=sampleproject" in result.output
-        assert module(synced_project).exists()
+        assert sample_module(synced_project).exists()
 
     def test_fix_fails(self, synced_project: UVRevProject) -> None:
         result = invoke_unfixable("verify", "--fix")
@@ -387,7 +383,7 @@ class TestCli:
 class TestVerifyAfterChange:
     def test_option(self, invoke: Invoker, synced_project: UVRevProject) -> None:
         unprotect(synced_project)
-        module(synced_project).write_text("print('changed')")
+        sample_module(synced_project).write_text("print('changed')")
 
         result = invoke("sync", "--verify", "--json")
 
@@ -396,13 +392,13 @@ class TestVerifyAfterChange:
         report = json.loads(result.stdout)
         assert report["status"] == "success"
         assert "--reinstall-package=sampleproject" in result.stderr
-        assert "changed" not in module(synced_project).read_text()
+        assert "changed" not in sample_module(synced_project).read_text()
         # the report shows what verify found and repaired
         assert report["verify"] == {
             "problems": [
                 {
                     "kind": "modified",
-                    "path": str(module(synced_project)),
+                    "path": str(sample_module(synced_project)),
                     "package": "sampleproject",
                     "is_warning": False,
                 }
@@ -430,12 +426,12 @@ class TestVerifyAfterChange:
     ) -> None:
         monkeypatch.setenv("UVREV_VERIFY_AFTER_CHANGE", "true")
         unprotect(synced_project)
-        module(synced_project).unlink()
+        sample_module(synced_project).unlink()
 
         result = invoke("sync")
 
         assert result.exit_code == 0
-        assert module(synced_project).exists()
+        assert sample_module(synced_project).exists()
 
     def test_disabled(
         self,
@@ -446,12 +442,12 @@ class TestVerifyAfterChange:
         """--no-verify wins over the setting"""
         monkeypatch.setenv("UVREV_VERIFY_AFTER_CHANGE", "true")
         unprotect(synced_project)
-        module(synced_project).unlink()
+        sample_module(synced_project).unlink()
 
         result = invoke("sync", "--no-verify", "--json")
 
         assert result.exit_code == 0
-        assert not module(synced_project).exists()
+        assert not sample_module(synced_project).exists()
         # null: verify did not run
         assert json.loads(result.stdout)["verify"] is None
 

@@ -8,11 +8,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import Invoker, writable_paths
+from conftest import SAMPLE, Invoker, sample_module, writable_paths
 
 from uvrev.commands import TimingLog, git
 from uvrev.exceptions import SubprocessFailure
-from uvrev.marker import Marker, read_marker, write_marker
+from uvrev.marker import Marker, MarkerState, read_marker, write_marker
 from uvrev.protection import protect, unprotect, writable_venv
 from uvrev.repair import (
     RepairResult,
@@ -23,12 +23,6 @@ from uvrev.repair import (
 from uvrev.settings import Settings
 from uvrev.types import Runner, UVRevProject
 from uvrev.verify import Problem, find_problems, verify
-
-SAMPLE = "sampleproject"
-
-
-def module(synced_project: UVRevProject) -> Path:
-    return synced_project.site_packages[0] / "sample" / "simple.py"
 
 
 def marker(synced_project: UVRevProject) -> Marker | None:
@@ -96,10 +90,12 @@ class TestUnprotect:
         for _ in range(20):
             _, mark = mark_unprotected(synced_project)
 
-            module(synced_project).write_text("print('hotfix')")
+            sample_module(synced_project).write_text("print('hotfix')")
 
             problems = changed_since(synced_project, mark.stamp)
-            assert problems == (Problem("modified", module(synced_project), SAMPLE),)  # type: ignore[arg-type]
+            assert problems == (
+                Problem("modified", sample_module(synced_project), SAMPLE),
+            )
             assert repair(synced_project) is not None
 
     def test_not_interrupted(self, synced_project: UVRevProject) -> None:
@@ -160,7 +156,7 @@ class TestChangedSince:
     def test_modified(self, unprotected: UVRevProject) -> None:
         mark = marker(unprotected)
         assert mark is not None
-        module(unprotected).write_text("print('hotfix')")
+        sample_module(unprotected).write_text("print('hotfix')")
 
         problems = changed_since(unprotected, mark.stamp)
 
@@ -170,11 +166,13 @@ class TestChangedSince:
         """The ctime counts: it can not be set back like the mtime"""
         mark = marker(unprotected)
         assert mark is not None
-        before = module(unprotected).stat()
-        module(unprotected).write_text("print('hotfix')")
-        os.utime(module(unprotected), ns=(before.st_atime_ns, before.st_mtime_ns))
+        before = sample_module(unprotected).stat()
+        sample_module(unprotected).write_text("print('hotfix')")
+        os.utime(
+            sample_module(unprotected), ns=(before.st_atime_ns, before.st_mtime_ns)
+        )
 
-        assert module(unprotected).stat().st_mtime_ns == before.st_mtime_ns
+        assert sample_module(unprotected).stat().st_mtime_ns == before.st_mtime_ns
         assert len(changed_since(unprotected, mark.stamp)) == 1
 
     def test_replaced_file(self, unprotected: UVRevProject, tmp_path: Path) -> None:
@@ -183,16 +181,16 @@ class TestChangedSince:
         assert mark is not None
         new = tmp_path / "simple.py"
         new.write_text("print('hotfix')")
-        shutil.move(new, module(unprotected))
+        shutil.move(new, sample_module(unprotected))
 
         problems = changed_since(unprotected, mark.stamp)
 
-        assert Problem("modified", module(unprotected), SAMPLE) in problems  # type: ignore[arg-type]
+        assert Problem("modified", sample_module(unprotected), SAMPLE) in problems
 
     def test_deleted_file_and_folder(self, unprotected: UVRevProject) -> None:
         mark = marker(unprotected)
         assert mark is not None
-        module(unprotected).unlink()
+        sample_module(unprotected).unlink()
         shutil.rmtree(unprotected.site_packages[0] / "peppercorn")
 
         problems = changed_since(unprotected, mark.stamp)
@@ -201,7 +199,7 @@ class TestChangedSince:
             ("missing", SAMPLE),
             ("missing", "peppercorn"),
         }
-        assert Problem("missing", module(unprotected), SAMPLE) in problems  # type: ignore[arg-type]
+        assert Problem("missing", sample_module(unprotected), SAMPLE) in problems
 
     def test_untracked_and_bytecode(self, unprotected: UVRevProject) -> None:
         mark = marker(unprotected)
@@ -285,7 +283,7 @@ class TestRepair:
 
     def test_fast(self, unprotected: UVRevProject) -> None:
         site = unprotected.site_packages[0]
-        module(unprotected).write_text("print('hotfix')")
+        sample_module(unprotected).write_text("print('hotfix')")
         (unprotected.venv_path / "bin" / "sample").unlink()
         extra = site / "extra.py"
         extra.write_text("")
@@ -300,7 +298,7 @@ class TestRepair:
         assert result.packages == (SAMPLE,)
         assert set(result.removed_files) == {extra, orphan}
         # valid, protected and no longer marked
-        assert "hotfix" not in module(unprotected).read_text()
+        assert "hotfix" not in sample_module(unprotected).read_text()
         assert find_problems(unprotected) == ()
         assert writable_paths(unprotected.venv_path) == ()
         assert marker(unprotected) is None
@@ -315,10 +313,10 @@ class TestRepair:
 
     def test_bytecode_in_sync(self, unprotected: UVRevProject) -> None:
         """The bytecode is compiled again before the venv is read-only"""
-        pycache = module(unprotected).parent / "__pycache__"
+        pycache = sample_module(unprotected).parent / "__pycache__"
         compiled = list(pycache.glob("simple.*.pyc"))
         assert compiled, "uv compiles the bytecode on install"
-        module(unprotected).write_text("print('hotfix')")
+        sample_module(unprotected).write_text("print('hotfix')")
         for path in compiled:
             path.unlink()
 
@@ -326,13 +324,13 @@ class TestRepair:
 
         assert all(path.exists() for path in compiled)
         # up to date: the bytecode is newer than the restored source
-        newest_source = module(unprotected).stat().st_mtime_ns
+        newest_source = sample_module(unprotected).stat().st_mtime_ns
         assert all(path.stat().st_mtime_ns >= newest_source for path in compiled)
 
     @pytest.mark.parametrize("settings", [Settings(compile_bytecode=False)])
     def test_no_bytecode_if_disabled(self, synced_project: UVRevProject) -> None:
         mark_unprotected(synced_project)
-        pycache = module(synced_project).parent / "__pycache__"
+        pycache = sample_module(synced_project).parent / "__pycache__"
         shutil.rmtree(pycache, ignore_errors=True)
 
         repair(synced_project)
@@ -353,7 +351,7 @@ class TestRepair:
         # older versions of uv create it, newer ones not
         pth = unprotected.site_packages[0] / "_virtualenv.pth"
         pth.write_text("import os")
-        package_inode = module(unprotected).stat().st_ino
+        package_inode = sample_module(unprotected).stat().st_ino
 
         result = repair(unprotected)
 
@@ -366,7 +364,7 @@ class TestRepair:
         assert config.read_text() == original_config
         assert unprotected.interpreter is not None
         assert not pth.exists() or "import os" not in pth.read_text()
-        assert module(unprotected).stat().st_ino == package_inode
+        assert sample_module(unprotected).stat().st_ino == package_inode
         assert find_problems(unprotected) == ()
         assert writable_paths(venv) == ()
         assert marker(unprotected) is None
@@ -401,12 +399,12 @@ class TestRepair:
     def test_full(
         self,
         unprotected: UVRevProject,
-        state: str,
+        state: MarkerState,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
         """Without a reliable time every file is compared with its hash"""
         # changes BEFORE the stamp: the fast repair would not see them
-        module(unprotected).write_text("print('hotfix')")
+        sample_module(unprotected).write_text("print('hotfix')")
         activate = unprotected.venv_path / "bin" / "activate"
         original_activate = activate.read_text()
         activate.write_text(original_activate + "\n# changed")
@@ -418,7 +416,7 @@ class TestRepair:
             path.write_text("garbage")
         else:
             newest = max(ctimes(unprotected).values())
-            write_marker(path, Marker(state, newest + 10**9))  # type: ignore[arg-type]
+            write_marker(path, Marker(state, newest + 10**9))
 
         result = repair(unprotected)
 
@@ -427,7 +425,7 @@ class TestRepair:
         assert result.packages == (SAMPLE,)
         assert result.removed_files == (extra,)
         assert result.regenerated
-        assert "hotfix" not in module(unprotected).read_text()
+        assert "hotfix" not in sample_module(unprotected).read_text()
         assert activate.read_text() == original_activate
         assert marker(unprotected) is None
         assert writable_paths(unprotected.venv_path) == ()
@@ -451,7 +449,7 @@ class TestCli:
         assert "is already unprotected" in result.stderr
         assert "chmod" not in result.stderr
 
-        module(synced_project).write_text("print('hotfix')")
+        sample_module(synced_project).write_text("print('hotfix')")
         result = invoke("protect")
 
         assert result.exit_code == 0
@@ -491,7 +489,7 @@ class TestCli:
     ) -> None:
         """A command that changes the environment repairs it first"""
         invoke("unprotect")
-        module(synced_project).write_text("print('hotfix')")
+        sample_module(synced_project).write_text("print('hotfix')")
 
         result = invoke("add", "six", "--json")
 
@@ -506,7 +504,7 @@ class TestCli:
         assert report["all_changed_dependencies"] == ["six"]
         # repaired before the packages were added
         assert result.stderr.index("Repairing") < result.stderr.index("uv add")
-        assert "hotfix" not in module(synced_project).read_text()
+        assert "hotfix" not in sample_module(synced_project).read_text()
         assert marker(synced_project) is None
         assert writable_paths(synced_project.venv_path) == ()
 
@@ -522,13 +520,13 @@ class TestCli:
     ) -> None:
         invoke("unprotect")
         mark = marker(synced_project)
-        module(synced_project).write_text("print('hotfix')")
+        sample_module(synced_project).write_text("print('hotfix')")
 
         result = invoke("add", "six", "--dry-run", "--json")
 
         assert result.exit_code == 0, result.output
         assert json.loads(result.stdout)["repair"] is None
-        assert "hotfix" in module(synced_project).read_text()
+        assert "hotfix" in sample_module(synced_project).read_text()
         assert marker(synced_project) == mark
 
     def test_run_keeps_hotfix(
@@ -537,7 +535,7 @@ class TestCli:
         """uvrev run neither repairs nor syncs nor protects"""
         invoke("unprotect")
         mark = marker(synced_project)
-        module(synced_project).write_text("print('hotfix')")
+        sample_module(synced_project).write_text("print('hotfix')")
         # not in sync with uv.lock: uvrev run would sync a protected environment
         shutil.rmtree(synced_project.site_packages[0] / "peppercorn")
 
@@ -547,7 +545,7 @@ class TestCli:
         assert "uv sync" not in result.stderr
         assert "chmod" not in result.stderr
         assert "uv run --no-sync python" in result.stderr
-        assert "hotfix" in module(synced_project).read_text()
+        assert "hotfix" in sample_module(synced_project).read_text()
         assert marker(synced_project) == mark
 
     def test_repair_fails(
@@ -606,7 +604,7 @@ class TestCli:
         self, invoke: Invoker, synced_project: UVRevProject
     ) -> None:
         invoke("unprotect")
-        module(synced_project).write_text("print('hotfix')")
+        sample_module(synced_project).write_text("print('hotfix')")
 
         assert invoke("verify", "--fix").exit_code == 0
 
@@ -654,7 +652,7 @@ class TestSyncClean:
         config = synced_project.venv_path / "pyvenv.cfg"
         original = config.read_text()
         config.write_text(original + "\n# changed")
-        module(synced_project).write_text("print('hotfix')")
+        sample_module(synced_project).write_text("print('hotfix')")
         extra = synced_project.site_packages[0] / "extra.py"
         extra.write_text("")
         (private_cache / "left-over").mkdir(parents=True, exist_ok=True)

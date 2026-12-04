@@ -3,18 +3,10 @@ from pathlib import Path
 
 import click
 import pytest
+from conftest import create_fake_env
 
 from uvrev import constants
 from uvrev.options import env_option_callback, get_base_dir
-
-
-def create_fake_env(path: Path, is_package: bool = False) -> None:
-    path.mkdir(parents=True, exist_ok=True)
-    (path / constants.LOCK_FILE).touch()
-    if not is_package:
-        (path / constants.PYPROJECT_FILE).write_text("[tool.uv]\npackage = false\n")
-    else:
-        (path / constants.PYPROJECT_FILE).touch()
 
 
 class TestEnvOptionCallback:
