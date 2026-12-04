@@ -41,6 +41,14 @@ language = "system"
 pass_filenames = false
 priority = 2
 
+[[repos.hooks]]
+id = "ty"
+name = "ty"
+entry = "uv run ty check"
+language = "system"
+pass_filenames = false
+priority = 2
+
 # Test cli (ensure imports are correct)
 [[repos.hooks]]
 id = "test-cli"

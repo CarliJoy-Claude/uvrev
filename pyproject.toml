@@ -59,6 +59,7 @@ dev = [
     "pytest>=9.0.2",
     "pytest-xdist>=3.8.0",
     "ruff>=0.14.11",
+    "ty>=1.1.0",
 ]
 # Sign releases in CI: PEP 740 attestations for PyPI
 attestations = [
@@ -218,3 +219,10 @@ enable_error_code = [
     "deprecated",
     "exhaustive-match",
 ]
+
+# Second type checker, strict: every rule is an error, also the ones off by default
+[tool.ty.rules]
+all = "error"
+
+[tool.ty.terminal]
+error-on-warning = true

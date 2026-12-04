@@ -22,7 +22,7 @@ project folder. Environments are uv projects with `[tool.uv] package = false`.
 - Before changing anything, run `prek run --all-files` to make sure the
   current state is green.
 - Validate before every commit with `prek run --all-files`
-  (ruff format, ruff check, mypy strict, doctests, tests, 100% coverage).
+  (ruff format, ruff check, mypy and ty strict, doctests, tests, 100% coverage).
   The hooks are in `prek.toml`: hooks with the same `priority` run at the same
   time (first the hooks that change files, then all checks and tests, then
   the coverage report). The tests run in parallel with pytest-xdist
@@ -45,9 +45,21 @@ project folder. Environments are uv projects with `[tool.uv] package = false`.
 
 ## Code style
 
-- mypy runs in strict mode with more error codes (`[tool.mypy]` in
-  `pyproject.toml`, e.g. `explicit-override`: mark overrides with
-  `@typing.override`): everything is typed, no untyped decorators.
+- Two type checkers, both strict: mypy with more error codes (`[tool.mypy]`
+  in `pyproject.toml`, e.g. `explicit-override`: mark overrides with
+  `@typing.override`) and ty with every rule as error (`[tool.ty.rules]`).
+  Everything is typed, no untyped decorators.
+  - Tell `None` and `""` apart: `is not None`, not a truth test, for a
+    `str | None`. An empty environment variable counts as unset:
+    `os.getenv(name, "")`.
+  - Values from click (`ctx.params`, `ctx.meta`) are `Any`: check them with
+    `isinstance` (`command_project()`, `as_option()` in `reporting.py`),
+    don't just annotate them.
+  - `typing.TypeIs` needs Python 3.13: use `TypeGuard`.
+  - ty infers `return {}` as `dict[K, Unknown]` for a `Mapping` return type:
+    write `dict[K, V]()` (https://github.com/astral-sh/ruff/pull/30592).
+  - mypy does not see `@override` on a property with a setter
+    (https://github.com/python/mypy/issues/15900): `# type: ignore[explicit-override]`.
 - Many ruff rules are enabled, the security related ones included. Do not
   silence a rule globally; use a targeted `# noqa: <rule>` with a reason
   (it must be on the line ruff reports).
