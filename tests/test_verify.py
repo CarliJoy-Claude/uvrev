@@ -179,6 +179,21 @@ class TestFindProblems:
 
         assert find_problems(synced_project) == ()
 
+    def test_missing_without_hash(self, synced_project: UVRevProject) -> None:
+        """A file listed without hash is still checked for existence"""
+        unprotect(synced_project)
+        record = (
+            next(synced_project.site_packages[0].glob("sampleproject-*.dist-info"))
+            / "RECORD"
+        )
+        with record.open("a") as file:
+            file.write("sample/gone.txt,,\n")
+
+        problems = find_problems(synced_project)
+
+        gone = synced_project.site_packages[0] / "sample" / "gone.txt"
+        assert problems == (Problem("missing", gone, SAMPLE),)
+
     @pytest.mark.parametrize(("link", "target"), LINKED_FOLDERS)
     def test_missing_in_linked_folder(
         self, synced_project: UVRevProject, link: str, target: str

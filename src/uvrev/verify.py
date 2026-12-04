@@ -200,13 +200,13 @@ def check_files(project: UVRevProject) -> Iterator[Problem]:
     records = tuple(installed_records(project))
     for package, entry in records:
         path = entry.path
-        if entry.algorithm is None or entry.hash is None:
-            # e.g. RECORD itself, nothing to compare
-            continue
         try:
             st = path.lstat()
         except FileNotFoundError:
             yield Problem("missing", path, package)
+            continue
+        if entry.algorithm is None or entry.hash is None:
+            # e.g. RECORD itself: it exists, there is nothing to compare
             continue
         if (entry.size is not None and st.st_size != entry.size) or (
             file_hash(path, entry.algorithm) != entry.hash
