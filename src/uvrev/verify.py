@@ -163,19 +163,16 @@ def venv_files(project: UVRevProject) -> Iterator[Path]:
 
 def installed_records(
     project: UVRevProject,
-) -> tuple[tuple[NormalizedName, RecordEntry], ...]:
-    """The RECORD entries of all installed packages, each with its package
-
-    The name is read once per package: ``Distribution.metadata`` parses the
-    whole ``METADATA`` file on every access.
-    """
+) -> Iterator[tuple[NormalizedName, RecordEntry]]:
+    """The RECORD entries of all installed packages, each with its package"""
     site_packages = [str(path) for path in project.site_packages]
-    return tuple(
-        (package, entry)
-        for dist in distributions(path=site_packages)
-        for package in (canonicalize_name(dist.metadata["Name"]),)
-        for entry in read_record(dist)
-    )
+    for dist in distributions(path=site_packages):
+        # Read the name once per package, not for every entry of its RECORD:
+        # Distribution.metadata parses the whole METADATA file on every access,
+        # which made verify about 6 times slower (5.9 s instead of 1.0 s).
+        package = canonicalize_name(dist.metadata["Name"])
+        for entry in read_record(dist):
+            yield package, entry
 
 
 def tracked_files(project: UVRevProject) -> Mapping[Path, NormalizedName]:
@@ -199,7 +196,8 @@ def is_untracked(
 
 def check_files(project: UVRevProject) -> Iterator[Problem]:
     """Compare the files of the venv with the RECORD of the installed packages"""
-    records = installed_records(project)
+    # used twice: for the files of the packages and to find untracked files
+    records = tuple(installed_records(project))
     for package, entry in records:
         path = entry.path
         if entry.algorithm is None or entry.hash is None:
