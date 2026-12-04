@@ -50,7 +50,7 @@ class Problem:
         >>> print(Problem("untracked", Path("b.py")))
         b.py: not installed by any package
         """
-        package = f" ({self.package})" if self.package else ""
+        package = f" ({self.package})" if self.package is not None else ""
         return f"{self.path}{package}: {constants.PROBLEM_DESCRIPTIONS[self.kind]}"
 
 
@@ -371,7 +371,8 @@ def fix_problems(
             {
                 problem.package
                 for problem in problems
-                if problem.kind in constants.REINSTALL_PROBLEMS and problem.package
+                if problem.kind in constants.REINSTALL_PROBLEMS
+                and problem.package is not None
             }
         )
     )

@@ -28,8 +28,9 @@ def is_type_checking(node: ast.stmt) -> bool:
     if not isinstance(node, ast.If):
         return False
     test = node.test
-    name = test.attr if isinstance(test, ast.Attribute) else getattr(test, "id", "")
-    return name == "TYPE_CHECKING"
+    if isinstance(test, ast.Attribute):
+        return test.attr == "TYPE_CHECKING"
+    return isinstance(test, ast.Name) and test.id == "TYPE_CHECKING"
 
 
 def runtime_imports(
@@ -64,7 +65,11 @@ def uvrev_modules(source: str, top_level: bool = True) -> list[str]:
     found: list[str] = []
     for node in runtime_imports(source, top_level):
         if isinstance(node, ast.ImportFrom) and node.level:
-            found.extend([node.module] if node.module else [a.name for a in node.names])
+            found.extend(
+                [node.module]
+                if node.module is not None
+                else [a.name for a in node.names]
+            )
         elif isinstance(node, ast.ImportFrom) and str(node.module).startswith("uvrev"):
             module = str(node.module).removeprefix("uvrev").lstrip(".")
             found.extend([module] if module else [a.name for a in node.names])

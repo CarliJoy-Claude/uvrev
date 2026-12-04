@@ -86,7 +86,9 @@ def get_timings(ctx: click.Context | None) -> Timings:
         return TimingLog()
     if isinstance(root.obj, Services):
         return root.obj.timings
-    timings: Timings = root.meta.setdefault(constants.TIMINGS_META, TimingLog())
+    timings = root.meta.get(constants.TIMINGS_META)
+    if not isinstance(timings, TimingLog):
+        timings = root.meta[constants.TIMINGS_META] = TimingLog()
     return timings
 
 
@@ -258,7 +260,7 @@ def report_arguments(ctx: click.Context) -> tuple[str, ...]:
     """The arguments (not options) given to the command, for the report"""
     values: list[str] = []
     for param in ctx.command.params:
-        if not isinstance(param, click.Argument) or param.name is None:
+        if not isinstance(param, click.Argument):
             continue
         value = ctx.params.get(param.name)
         if isinstance(value, tuple):
@@ -271,14 +273,43 @@ def report_arguments(ctx: click.Context) -> tuple[str, ...]:
 def report_options(ctx: click.Context) -> Mapping[str, Option]:
     """The options of the command shown in the report"""
     names = getattr(ctx.command, "report_options", ())
-    return {name: ctx.params.get(name) for name in names}
+    return {name: as_option(ctx.params.get(name)) for name in names}
+
+
+def as_option(value: object) -> Option:
+    """The value of an option for the report, checked (click gives Any)
+
+    >>> as_option("3.14"), as_option(True), as_option(None)
+    ('3.14', True, None)
+    >>> as_option(3)
+    Traceback (most recent call last):
+    ...
+    TypeError: no value of an option for the report: 3
+    """
+    if isinstance(value, bool | str) or value is None:
+        return value
+    raise TypeError(f"no value of an option for the report: {value!r}")
+
+
+def command_project(ctx: click.Context) -> UVRevProject:
+    """The environment of the command: its parameter ``project`` (click gives Any)
+
+    >>> command_project(click.Context(click.Command("add"), obj=None))
+    Traceback (most recent call last):
+    ...
+    TypeError: the command add has no project: None
+    """
+    project = ctx.params.get("project")
+    if not isinstance(project, UVRevProject):
+        raise TypeError(f"the command {ctx.command.name} has no project: {project!r}")
+    return project
 
 
 def report_command(ctx: click.Context) -> str:
     """Name of the command in the report, e.g. ``add`` or ``env create``"""
     names: list[str] = []
-    current: click.Context | None = ctx
-    while current is not None and current.parent is not None:
+    current = ctx
+    while current.parent is not None:
         names.append(current.info_name or "")
         current = current.parent
     return " ".join(reversed(names))
@@ -288,7 +319,7 @@ def report_header(ctx: click.Context, error_message: str | None) -> Header:
     """The common fields of a report, as arguments for a CommandReport"""
     return Header(
         schema_version=constants.SCHEMA_VERSION,
-        status="error" if error_message else "success",
+        status="error" if error_message is not None else "success",
         command=report_command(ctx),
         arguments=report_arguments(ctx),
         options=report_options(ctx),
@@ -302,7 +333,7 @@ def not_fixed(problems: tuple[Problem, ...]) -> str:
 
 def change_error_report(ctx: click.Context, message: str) -> Report:
     """Report of a failed command that changes an environment"""
-    project: UVRevProject = ctx.params["project"]
+    project = command_project(ctx)
     revision: Revision | None = None
     # an unknown --env: no git command for a folder that does not exist
     if project.project_path.is_dir():
@@ -374,5 +405,5 @@ def report_outcome(outcome: Outcome, as_json: bool, dry_run: bool = False) -> No
             outcome.repaired,
         )
         emit_report(report)
-    if message:
+    if message is not None:
         fatal_error(message)

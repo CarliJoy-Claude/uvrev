@@ -11,7 +11,7 @@ Unprotecting for a hotfix by the user, and repairing afterwards, is in
 
 import shutil
 import stat
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 
@@ -80,7 +80,7 @@ def unprotect_venv(
 @contextmanager
 def writable(
     venv: Path, settings: Settings, runner: Runner, timings: Timings
-) -> Iterator[None]:
+) -> Generator[None]:
     """Make the venv writable within the block, if protection is enabled.
 
     Afterwards the venv is always protected again, even if the block failed.

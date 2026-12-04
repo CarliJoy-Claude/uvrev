@@ -8,7 +8,7 @@ What a command changes in the files is decided in ``operations.py``.
 """
 
 import contextlib
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -249,7 +249,7 @@ def preview_change(project: UVRevProject, scratch: UVRevProject) -> RevisionChan
 
 
 @contextlib.contextmanager
-def reset_on_failure(project: UVRevProject) -> Iterator[None]:
+def reset_on_failure(project: UVRevProject) -> Generator[None]:
     """Reset the files to the last revision, if a command fails.
 
     Used around commands that change the files, so a failure (e.g. the Python

@@ -181,5 +181,6 @@ class NormalizedRequirement(Requirement):
         return self._normalized_name
 
     @name.setter
+    @override
     def name(self, value: str) -> None:
         self._normalized_name = canonicalize_name(value)

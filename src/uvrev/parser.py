@@ -47,7 +47,7 @@ def any_version(requirement: str) -> str:
         parsed = Requirement(requirement)
     except InvalidRequirement:
         return requirement
-    if parsed.specifier or parsed.url:
+    if parsed.specifier or parsed.url is not None:
         return requirement
     # the text is changed instead of str(parsed), to keep it as the user wrote it
     name, separator, marker = requirement.partition(";")
@@ -142,7 +142,7 @@ def parse_pyproject_deps(
         {}
     """
     if not toml_content.strip():
-        return {}
+        return dict[NormalizedName, SpecifierSet | None]()
 
     data = tomllib.loads(toml_content)
     requirements = (
@@ -195,7 +195,7 @@ def parse_uv_lock_packages(toml_content: str) -> Mapping[NormalizedName, Version
         {}
     """
     if not toml_content.strip():
-        return {}
+        return dict[NormalizedName, Version]()
 
     data = tomllib.loads(toml_content)
     return {
@@ -221,7 +221,7 @@ def parse_python_lock(content: str) -> Mapping[NormalizedName, Version]:
         {}
     """
     if not (version := content.strip()):
-        return {}
+        return dict[NormalizedName, Version]()
     return {constants.PYTHON_NAME: Version(version)}
 
 
@@ -305,7 +305,7 @@ def parse_python_request(content: str) -> Mapping[NormalizedName, str]:
         {}
     """
     if not (request := content.strip()):
-        return {}
+        return dict[NormalizedName, str]()
     return {constants.PYTHON_NAME: request}
 
 
@@ -330,7 +330,7 @@ def parse_uv_environments(toml_content: str) -> Mapping[NormalizedName, None]:
         {}
     """
     if not toml_content.strip():
-        return {}
+        return dict[NormalizedName, None]()
     data = tomllib.loads(toml_content)
     environments = data.get("tool", {}).get("uv", {}).get("environments", ())
     if isinstance(environments, str):

@@ -269,7 +269,7 @@ class Report(CommandReport):
         """
         return cls(
             schema_version=constants.SCHEMA_VERSION,
-            status="error" if error_message else "success",
+            status="error" if error_message is not None else "success",
             command=command,
             arguments=arguments,
             options=dict(options or {}),

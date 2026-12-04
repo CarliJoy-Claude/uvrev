@@ -45,7 +45,7 @@ from uvrev.tool import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator
 
     from uvrev.commands import UvRunner
     from uvrev.types import Runner
@@ -484,7 +484,7 @@ class TestEnvironment:
         """A parallel run built the environment while waiting for the lock"""
 
         @contextmanager
-        def lock_held_by_parallel_run(path: Path) -> Iterator[None]:
+        def lock_held_by_parallel_run(path: Path) -> Generator[None]:
             # the parallel run finished its build while we waited
             directory = tool_directory(REQUEST)
             directory.mkdir(parents=True)

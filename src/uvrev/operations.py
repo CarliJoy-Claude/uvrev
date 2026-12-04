@@ -15,7 +15,7 @@ They do not print reports or parse options (``cli.py``). Revisions are in
 import contextlib
 import shutil
 import tempfile
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Mapping
 from dataclasses import dataclass
 from importlib.metadata import distributions
 from pathlib import Path
@@ -89,7 +89,7 @@ class Change:
         >>> Change().is_empty, Change(python="3.14").is_empty
         (True, False)
         """
-        return not self.uv_calls and not self.python
+        return not self.uv_calls and self.python is None
 
 
 def plan_add(
@@ -217,7 +217,7 @@ def dry_run_call(call: UvCall) -> UvCall:
 
 
 @contextlib.contextmanager
-def scratch_copy(project: UVRevProject) -> Iterator[UVRevProject]:
+def scratch_copy(project: UVRevProject) -> Generator[UVRevProject]:
     """A temporary copy of the files of an environment, for dry runs.
 
     It has no venv and no git repository, so uv can resolve changes in it
@@ -256,7 +256,7 @@ def run_steps(
     """
     if change.restore_from is not None:
         restore_files(project, target, change.restore_from)
-    if change.python:
+    if change.python is not None:
         uv("python", "pin", change.python, project=target)
     if change.restore_from is None:
         update_environments(target)

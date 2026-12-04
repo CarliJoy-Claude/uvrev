@@ -12,7 +12,7 @@ import shlex
 import shutil
 import subprocess
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import cache
@@ -70,7 +70,7 @@ class TimingLog:
     )
 
     @contextmanager
-    def timed(self, name: TimedName, show: bool = True) -> Iterator[None]:
+    def timed(self, name: TimedName, show: bool = True) -> Generator[None]:
         start = time.perf_counter()
         try:
             yield
@@ -98,7 +98,7 @@ def show_cmd(cmd: tuple[str, ...]) -> None:
 
 
 @contextmanager
-def step(timings: Timings, name: TimedName) -> Iterator[None]:
+def step(timings: Timings, name: TimedName) -> Generator[None]:
     """A step of uvrev itself that takes time: shown and timed like a command.
 
     A step must not run commands, so no time is counted twice.
@@ -116,7 +116,7 @@ def step(timings: Timings, name: TimedName) -> Iterator[None]:
 
 
 @contextmanager
-def needs_command(command: str, environ: Mapping[str, str]) -> Iterator[None]:
+def needs_command(command: str, environ: Mapping[str, str]) -> Generator[None]:
     """Raise a clear error, if the command started within the block is missing.
 
     Args:

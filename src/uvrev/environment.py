@@ -72,7 +72,7 @@ def create_env(
     # Create project using uv
     uv(
         "init",
-        *(("--python", python) if python else ()),
+        *(("--python", python) if python is not None else ()),
         "--no-package",
         "--no-readme",
         "--no-description",
@@ -84,7 +84,7 @@ def create_env(
     )
     use_default_branch(project)
     target.joinpath("main.py").unlink(missing_ok=True)
-    if python:
+    if python is not None:
         # uv init only pins the minor version of the interpreter it found:
         # pin the request itself (e.g. a range or the path of an interpreter),
         # like the commands that change the Python later

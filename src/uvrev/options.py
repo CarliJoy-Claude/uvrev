@@ -33,7 +33,8 @@ def get_base_dir() -> Path:
     Returns:
         Path UVREV_BASE or user data path for uvrev
     """
-    if custom_base := os.getenv("UVREV_BASE"):
+    # empty: like unset
+    if custom_base := os.getenv("UVREV_BASE", ""):
         base = Path(custom_base)
     else:
         base = user_data_path("uvrev")
@@ -67,7 +68,7 @@ def find_project(
 ) -> UVRevProject:
     """Find the environment for --env (see README, Environment Selection)"""
     services = get_services(ctx)
-    if value is None and (venv := os.getenv("VIRTUAL_ENV")) and venv != sys.prefix:
+    if value is None and (venv := os.getenv("VIRTUAL_ENV", "")) and venv != sys.prefix:
         proj = UVRevProject(
             Path(venv).parent, services.settings, services.runner, services.timings
         )
@@ -172,8 +173,11 @@ def python_request_callback(
 
     A relative path of an interpreter refers to the working directory, and the
     interpreter a launcher starts is pinned instead of it (``pinnable_interpreter``).
+    An empty request is no request (None), like a missing one.
     """
-    if not value or not is_python_path(value):
+    if value is None or value == "":
+        return None
+    if not is_python_path(value):
         return value
     python = Path(absolute_python_request(value, Path.cwd()))
     return str(

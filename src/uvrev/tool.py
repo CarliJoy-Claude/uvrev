@@ -459,7 +459,8 @@ def normalize_extras(extras: Sequence[str]) -> tuple[NormalizedName, ...]:
 
 def get_cache_dir() -> Path:
     """Cache directory of uvrev, can be changed with UVREV_CACHE"""
-    if custom := os.getenv("UVREV_CACHE"):
+    # empty: like unset
+    if custom := os.getenv("UVREV_CACHE", ""):
         return Path(custom)
     return user_cache_path("uvrev")
 
@@ -599,11 +600,13 @@ def has_receipt(directory: Path, request: ToolRequest) -> bool:
         data = json.loads((directory / constants.RECEIPT_NAME).read_text())
     except (OSError, ValueError):
         return False
-    return (
-        isinstance(data, dict)
-        and data.get("package") == request.name
-        and data.get("version") == str(request.version)
-        and data.get("wheel_sha256") == request.wheel_sha256
+    expected = {
+        "package": request.name,
+        "version": str(request.version),
+        "wheel_sha256": request.wheel_sha256,
+    }
+    return isinstance(data, dict) and all(
+        data.get(key) == value for key, value in expected.items()
     )
 
 

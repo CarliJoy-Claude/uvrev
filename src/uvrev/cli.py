@@ -52,6 +52,7 @@ from .report import (
 from .reporting import (
     UvrevGroup,
     change_error_report,
+    command_project,
     echo_problems,
     emit_report,
     get_runner_or_default,
@@ -161,7 +162,7 @@ def env_create(
     else:
         success(f"Project '{project_name}' already exists at {project.project_path}")
         pinned = python_request(project)
-        if python and not same_python_request(python, pinned):
+        if python is not None and not same_python_request(python, pinned):
             warning(
                 f"Project '{project_name}' has Python {pinned} pinned, "
                 f"--python {python} is ignored. "
@@ -522,7 +523,7 @@ def protect_report(
     repaired: RepairResult | None = None,
     error_message: str | None = None,
 ) -> ProtectReport:
-    project: UVRevProject = ctx.params["project"]
+    project = command_project(ctx)
     return ProtectReport(
         **report_header(ctx, error_message),
         changed=changed,
@@ -666,7 +667,7 @@ def verify_cmd(
         )
     if as_json:
         emit_report(verify_report(ctx, result, message))
-    if message:
+    if message is not None:
         fatal_error(message)
     success("Environment is fine.")
 
