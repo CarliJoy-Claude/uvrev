@@ -74,7 +74,7 @@ uvrev --help
 | `uvrev history`    | Show revision history with package changes |
 | `uvrev restore`    | Restore project to a specific revision |
 | `uvrev path`       | Show the path to the current project |
-| `uvrev run`        | Run uv commands in the project |
+| `uvrev run`        | Run uv commands in the project, exits with the exit code of the command |
 | `uvrev tool run`   | Run a tool like `uvx`, with the dependencies locked in its release |
 | `uvrev protect`    | Repair an unprotected venv and make it read-only |
 | `uvrev unprotect`  | Make the venv writable for a hotfix |

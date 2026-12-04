@@ -263,31 +263,45 @@ def uv_environ(project: UVRevProject, environ: Mapping[str, str]) -> dict[str, s
     return env
 
 
-def uv(
-    *args: str,
-    project: UVRevProject,
-    keep_stdout: bool = False,
-    capture_output: bool = False,
-) -> str:
+def uv(*args: str, project: UVRevProject, capture_output: bool = False) -> str:
     """
     Execute uv command in project directory
 
     Args:
         *args: UV command arguments
         project: Project to run command in
-        keep_stdout: If True, the command writes to stdout, otherwise to stderr
         capture_output: If True, capture and return stdout
 
     Returns:
         Command stdout if capture_output=True, otherwise an empty string
     """
-    stdout: int | None = constants.STDERR_FD
-    if capture_output:
-        stdout = subprocess.PIPE
-    elif keep_stdout:
-        stdout = None
-    env = uv_environ(project, os.environ)
-    return run_in(project, ("uv", *args), env, stdout)
+    stdout = subprocess.PIPE if capture_output else constants.STDERR_FD
+    return run_in(project, ("uv", *args), uv_environ(project, os.environ), stdout)
+
+
+def uv_run(*args: str, project: UVRevProject) -> int:
+    """Run a command of the user with ``uv run`` in the folder of a project.
+
+    The command writes to stdout, and its failure is no failure of uvrev:
+    its exit code is returned, so ``uvrev run`` can exit with it.
+
+    Args:
+        *args: Arguments of ``uv run``, e.g. ``--no-sync pytest``.
+        project: Project to run the command in.
+
+    Returns:
+        The exit code of the command (or of uv, if uv fails).
+    """
+    show_cwd_change(project.project_path)
+    return execute(
+        ("uv", "run", *args),
+        project.runner,
+        project.timings,
+        cwd=project.project_path,
+        env=uv_environ(project, os.environ),
+        stdout=None,
+        check=False,
+    ).returncode
 
 
 class UvRunner(Protocol):

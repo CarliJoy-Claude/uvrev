@@ -14,7 +14,7 @@ import sys
 import click
 
 from . import constants
-from .commands import uv
+from .commands import uv, uv_run
 from .environment import configure_git, create_env, list_projects, mark_created
 from .exceptions import SubprocessFailure
 from .interpreter import get_python_version, python_request
@@ -502,6 +502,8 @@ def run(project: UVRevProject, run_args: tuple[str, ...]) -> None:
         uvrev run python script.py
         uvrev run pytest
         uvrev run -- myapp --help
+
+    The exit code is the one of the command.
     """
     if read_marker(project.unprotected_marker_path) is None:
         try:
@@ -509,7 +511,8 @@ def run(project: UVRevProject, run_args: tuple[str, ...]) -> None:
         except SubprocessFailure:
             with writable_venv(project):
                 uv("sync", "--locked", project=project)
-    uv("run", "--no-sync", *run_args, project=project, keep_stdout=True)
+    # the exit code of the command is the exit code of uvrev
+    sys.exit(uv_run("--no-sync", *run_args, project=project))
 
 
 def protect_report(

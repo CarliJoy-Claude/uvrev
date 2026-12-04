@@ -263,6 +263,15 @@ class TestCli:
         assert "uv sync --locked\n" in result.output
         assert writable_paths(sample_project.venv_path) == ()
 
+    def test_run_exit_code(self, invoke: Invoker, sample_project: UVRevProject) -> None:
+        """uvrev run exits with the exit code of the command, it is no failure of uvrev"""
+        uv("lock", project=sample_project)
+
+        result = invoke("run", "python", "-c", "raise SystemExit(3)")
+
+        assert result.exit_code == 3, result.output
+        assert "Error" not in result.output
+
 
 def test_uv_locks_protected_venv(synced_project: UVRevProject) -> None:
     """uv can take its lock to read a protected venv (it only warns if it can not)"""
