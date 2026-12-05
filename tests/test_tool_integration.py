@@ -284,10 +284,6 @@ class TestHappyPath:
         assert receipt["version"] == "1.0"
         assert receipt["extras"] == []
         assert receipt["python"] is None
-        assert len(receipt["uv_lock_sha256"]) == 64
-        assert len(receipt["pyproject_sha256"]) == 64
-        assert receipt["uv_version"]
-        assert receipt["created"]
 
     def test_other_script(self, capfd: pytest.CaptureFixture[str]) -> None:
         result = run("--from", "uvrev-fx-app==1.0", "fx-other", "a")
@@ -376,7 +372,6 @@ def test_cache_and_refresh(
     assert uv_calls.run("uvrev-fx-app==1.0").exit_code == 0
     assert syncs(uv_calls) == 1
     (directory,) = tool_dirs(tool_env, "uvrev-fx-app")
-    created = json.loads((directory / constants.RECEIPT_NAME).read_text())["created"]
     # the venv of the tool is protected like the venvs of the environments
     assert writable_paths(directory / ".venv") == ()
     # --refresh must also replace a venv someone made writable and changed
@@ -394,10 +389,6 @@ def test_cache_and_refresh(
     assert not marker.exists()
     assert writable_paths(directory / ".venv") == ()
     assert tool_dirs(tool_env, "uvrev-fx-app") == (directory,)
-    assert (
-        json.loads((directory / constants.RECEIPT_NAME).read_text())["created"]
-        >= created
-    )
 
 
 class TestCallerEnvironment:

@@ -18,7 +18,6 @@ import tomllib
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import asdict, dataclass
-from datetime import UTC, datetime
 from importlib import metadata
 from itertools import chain
 from pathlib import Path
@@ -94,17 +93,16 @@ class EmbeddedProject:
 
 @dataclass(frozen=True)
 class Receipt:
-    """Written last, marks an environment as complete"""
+    """Written last, marks an environment as complete.
+
+    Only package and version are checked, extras and python tell what the
+    directory (named by their hash) contains.
+    """
 
     package: str
     version: str
-    source: str
-    uv_lock_sha256: str
-    pyproject_sha256: str
     extras: tuple[str, ...]
     python: str | None
-    uv_version: str
-    created: str
 
     def write(self, directory: Path) -> None:
         tmp = directory / f"{constants.RECEIPT_NAME}.tmp"
@@ -348,16 +346,6 @@ def check_embedded(
         )
 
 
-def get_uv_version(env: Mapping[str, str], uv: UvRunner) -> str:
-    """Version of uv
-
-    >>> get_uv_version({}, lambda *args, **kwargs: "uv 0.13.6 (x86_64-unknown-linux-gnu)")
-    '0.13.6'
-    """
-    output = uv("--version", env=env, capture_stdout=True)
-    return output.strip().removeprefix("uv ").split(" ")[0]
-
-
 def has_receipt(directory: Path, request: ToolRequest) -> bool:
     """True if the environment in the directory is complete"""
     try:
@@ -456,13 +444,8 @@ def build_environment(
     Receipt(
         package=request.name,
         version=str(request.version),
-        source=request.requirement,
-        uv_lock_sha256=hashlib.sha256(embedded.lock).hexdigest(),
-        pyproject_sha256=hashlib.sha256(embedded.pyproject).hexdigest(),
         extras=request.extras,
         python=request.python,
-        uv_version=get_uv_version(env, uv),
-        created=datetime.now(UTC).isoformat(timespec="seconds"),
     ).write(directory)
 
 

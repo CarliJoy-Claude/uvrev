@@ -15,6 +15,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Removed
 
+- The receipt of a tool environment of `uvrev tool run` (`uvrev-receipt.json`) only contains
+  `package`, `version`, `extras` and `python`: `source`, `uv_lock_sha256`, `pyproject_sha256`,
+  `uv_version` and `created` were never read. `uv --version` is no longer run for every build.
 - `uvrev tool run` only installs releases from the package index (`name` or `name==version`), no longer
   wheels from a path or URL (`--from ./dist/x.whl`, `name @ URL`, `#sha256=` fragments). A local wheel
   can be given to uv as index, e.g. `UV_FIND_LINKS=./dist`. The dependency `httpx2` is removed.
