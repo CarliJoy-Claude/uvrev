@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 import subprocess
@@ -10,7 +9,6 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
-import httpx2
 import pytest
 from click.testing import CliRunner
 from packaging.utils import NormalizedName
@@ -28,9 +26,7 @@ from uvrev.tool import (
     ToolSpec,
     check_embedded,
     console_scripts,
-    download,
     ensure_environment,
-    fetch_wheel,
     find_dist_info,
     get_cache_dir,
     has_receipt,
@@ -40,7 +36,6 @@ from uvrev.tool import (
     run_tool,
     sync_dependencies,
     tool_directory,
-    tool_request,
     uv_environment,
 )
 
@@ -50,7 +45,6 @@ if TYPE_CHECKING:
     from uvrev.commands import UvRunner
     from uvrev.types import Runner
 
-SHA: Final[str] = "ab" * 32
 NAME: Final[NormalizedName] = NormalizedName("my-tool")
 REQUEST: Final[ToolRequest] = ToolRequest(NAME, Version("1.0"), (), None)
 
@@ -103,79 +97,23 @@ class TestParseSpec:
         assert parse_spec(spec) == expected
 
     @pytest.mark.parametrize(
-        ("spec", "requested_name", "source", "remote"),
+        "spec",
         [
-            (
-                "https://example.com/My_Tool-1.0-py3-none-any.whl",
-                "my-tool",
-                "https://example.com/My_Tool-1.0-py3-none-any.whl",
-                True,
-            ),
-            (
-                f"My.Tool @ https://example.com/my_tool-1.0-py3-none-any.whl#sha256={SHA}",
-                "My.Tool",
-                "https://example.com/my_tool-1.0-py3-none-any.whl",
-                True,
-            ),
-            (
-                "file:///wheels/my_tool-1.0-py3-none-any.whl",
-                "my-tool",
-                "/wheels/my_tool-1.0-py3-none-any.whl",
-                False,
-            ),
-            (
-                "dist/my_tool-1.0-py3-none-any.whl",
-                "my-tool",
-                "dist/my_tool-1.0-py3-none-any.whl",
-                False,
-            ),
-            (
-                "my_tool-1.0-py3-none-any.whl",
-                "my-tool",
-                "my_tool-1.0-py3-none-any.whl",
-                False,
-            ),
-            (
-                "my-tool @ ./dist/my_tool-1.0-py3-none-any.whl",
-                "my-tool",
-                "./dist/my_tool-1.0-py3-none-any.whl",
-                False,
-            ),
+            "./tool",
+            "dist/my_tool-1.0-py3-none-any.whl",
+            "my_tool-1.0-py3-none-any.whl",
+            "tool-1.0.tar.gz",
+            "https://example.com/My_Tool-1.0-py3-none-any.whl",
+            "file:///wheels/my_tool-1.0-py3-none-any.whl",
+            "my-tool @ https://example.com/my_tool-1.0-py3-none-any.whl",
+            "tool @ git+https://example.com/tool",
+            "tool @ ",
+            "a b!",
         ],
     )
-    def test_wheel(
-        self, spec: str, requested_name: str, source: str, remote: bool
-    ) -> None:
-        parsed = parse_spec(spec)
-        assert parsed.name == "my-tool"
-        assert parsed.version == Version("1.0")
-        assert parsed.requested_name == requested_name
-        assert parsed.wheel is not None
-        assert parsed.wheel.filename.lower() == "my_tool-1.0-py3-none-any.whl"
-        assert parsed.wheel.source == source
-        assert parsed.wheel.remote is remote
-
-    @pytest.mark.parametrize(
-        ("spec", "message"),
-        [
-            ("./tool", "is not a wheel"),
-            ("tool-1.0.tar.gz", "is not a wheel"),
-            ("https://example.com/tool-1.0.zip", "is not a wheel"),
-            ("tool @ https://example.com/tool-1.0.tar.gz", "is not a wheel"),
-            ("git+https://example.com/tool", "Unsupported URL"),
-            ("tool @ git+https://example.com/tool", "Unsupported URL"),
-            ("ftp://example.com/tool-1.0-py3-none-any.whl", "Unsupported URL"),
-            ("./tool.whl", "Invalid wheel filename 'tool.whl'"),
-            (
-                "other @ https://example.com/tool-1.0-py3-none-any.whl",
-                "is 'tool', not 'other'",
-            ),
-            ("tool[x] @ https://example.com/tool-1.0-py3-none-any.whl", "--extra x"),
-            ("tool @ ", "Invalid package specification"),
-        ],
-    )
-    def test_not_supported(self, spec: str, message: str) -> None:
-        with pytest.raises(ToolError, match=re.escape(message)):
+    def test_not_supported(self, spec: str) -> None:
+        """Only releases on the package index, no paths or URLs"""
+        with pytest.raises(ToolError, match="of a release on the package index"):
             parse_spec(spec)
 
     def test_extras(self) -> None:
@@ -192,151 +130,11 @@ class TestParseSpec:
             "tool==1,!=2",
             "tool; python_version > '3'",
             "tool==1; python_version > '3'",
-            "tool @ https://example.com/tool-1.0-py3-none-any.whl ; os_name == 'x'",
         ],
     )
     def test_unsupported_specifier(self, spec: str) -> None:
         with pytest.raises(ToolError, match="Unsupported package specification"):
             parse_spec(spec)
-
-    def test_invalid(self) -> None:
-        with pytest.raises(ToolError, match="Invalid package specification 'a b!'"):
-            parse_spec("a b!")
-
-
-class TestHash:
-    @pytest.mark.parametrize(
-        "fragment", ["md5=abc", "sha256=abc", f"sha256={'g' * 64}", "sha256"]
-    )
-    def test_unsupported(self, fragment: str) -> None:
-        with pytest.raises(ToolError, match="Unsupported hash in the URL fragment"):
-            parse_spec(f"https://example.com/tool-1.0-py3-none-any.whl#{fragment}")
-
-    def test_parsed(self) -> None:
-        wheel = parse_spec(
-            f"https://example.com/tool-1.0-py3-none-any.whl#sha256={SHA.upper()}"
-        ).wheel
-        assert wheel is not None
-        assert wheel.sha256 == SHA
-        assert wheel.source == "https://example.com/tool-1.0-py3-none-any.whl"
-
-    def test_verified(self, tmp_path: Path, uv: UvTool) -> None:
-        source = tmp_path / "wheels" / "tool-1.0-py3-none-any.whl"
-        source.parent.mkdir()
-        source.write_bytes(b"wheel")
-        digest = hashlib.sha256(b"wheel").hexdigest()
-        spec = parse_spec(f"{source.as_uri()}#sha256={digest}")
-
-        request = tool_request(spec, (), None, tmp_path, uv, TimingLog())
-        assert request.wheel_sha256 == digest
-
-        wrong = parse_spec(f"{source.as_uri()}#sha256={SHA}")
-        with pytest.raises(ToolError, match=f"is {digest}, but {SHA} was expected"):
-            tool_request(wrong, (), None, tmp_path, uv, TimingLog())
-
-
-class TestDownload:
-    """Download rules, with a mock transport instead of a network"""
-
-    @staticmethod
-    def transport(
-        responses: dict[str, httpx2.Response], seen: list[str]
-    ) -> httpx2.MockTransport:
-        def handler(request: httpx2.Request) -> httpx2.Response:
-            seen.append(str(request.url))
-            return responses[str(request.url)]
-
-        return httpx2.MockTransport(handler)
-
-    def test_redirect(self, tmp_path: Path) -> None:
-        seen: list[str] = []
-        responses = {
-            "https://a.example/w.whl": httpx2.Response(
-                302, headers={"Location": "https://b.example/w.whl"}
-            ),
-            "https://b.example/w.whl": httpx2.Response(200, content=b"wheel"),
-        }
-        target = tmp_path / "w.whl"
-        download("https://a.example/w.whl", target, self.transport(responses, seen))
-        assert target.read_bytes() == b"wheel"
-        assert seen == list(responses)
-
-    def test_refuse_https_to_http(self, tmp_path: Path) -> None:
-        seen: list[str] = []
-        responses = {
-            "https://a.example/w.whl": httpx2.Response(
-                302, headers={"Location": "http://b.example/w.whl"}
-            ),
-        }
-        with pytest.raises(
-            ToolError, match=re.escape("from https to insecure http://b.example")
-        ):
-            download(
-                "https://a.example/w.whl",
-                tmp_path / "w.whl",
-                self.transport(responses, seen),
-            )
-        # the insecure request was never sent
-        assert seen == ["https://a.example/w.whl"]
-
-    def test_http_to_http(self, tmp_path: Path) -> None:
-        seen: list[str] = []
-        responses = {
-            "http://a.example/w.whl": httpx2.Response(
-                301, headers={"Location": "http://b.example/w.whl"}
-            ),
-            "http://b.example/w.whl": httpx2.Response(200, content=b"wheel"),
-        }
-        target = tmp_path / "w.whl"
-        download("http://a.example/w.whl", target, self.transport(responses, seen))
-        assert target.read_bytes() == b"wheel"
-
-    def test_http_error(self, tmp_path: Path) -> None:
-        responses = {"https://a.example/w.whl": httpx2.Response(403)}
-        with pytest.raises(ToolError, match=r"Can not download .*'403 Forbidden'"):
-            download(
-                "https://a.example/w.whl",
-                tmp_path / "w.whl",
-                self.transport(responses, []),
-            )
-
-    @pytest.mark.parametrize(
-        ("url", "warned"),
-        [
-            ("http://a.example/tool-1.0-py3-none-any.whl", True),
-            (f"http://a.example/tool-1.0-py3-none-any.whl#sha256={SHA}", False),
-            ("https://a.example/tool-1.0-py3-none-any.whl", False),
-        ],
-    )
-    def test_warn_plain_http(
-        self,
-        url: str,
-        warned: bool,
-        tmp_path: Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        def no_download(url: str, target: Path) -> None:
-            pass
-
-        wheel = parse_spec(url).wheel
-        assert wheel is not None
-        fetch_wheel(wheel, tmp_path, TimingLog(), no_download)
-        assert ("integrity is not verified" in capsys.readouterr().err) is warned
-
-
-class TestFetchWheel:
-    def test_missing_file(self, tmp_path: Path) -> None:
-        wheel = parse_spec(str(tmp_path / "tool-1.0-py3-none-any.whl")).wheel
-        assert wheel is not None
-        with pytest.raises(ToolError, match="Can not read the wheel"):
-            fetch_wheel(wheel, tmp_path, TimingLog())
-
-    def test_download_failure(self, tmp_path: Path) -> None:
-        # port 9 (discard) is closed: the connection is refused without network
-        wheel = parse_spec("http://127.0.0.1:9/tool-1.0-py3-none-any.whl").wheel
-        assert wheel is not None
-        with pytest.raises(ToolError, match="Can not download the wheel"):
-            fetch_wheel(wheel, tmp_path, TimingLog())
 
 
 class TestCheckEmbedded:
@@ -488,7 +286,7 @@ class TestEnvironment:
             # the parallel run finished its build while we waited
             directory = tool_directory(REQUEST)
             directory.mkdir(parents=True)
-            receipt = {"package": NAME, "version": "1.0", "wheel_sha256": None}
+            receipt = {"package": NAME, "version": "1.0"}
             (directory / constants.RECEIPT_NAME).write_text(json.dumps(receipt))
             yield
 
@@ -579,7 +377,7 @@ class TestRunTool:
     def test_cli_error(self) -> None:
         result = CliRunner().invoke(cli, args=("tool", "run", "./tool"))
         assert result.exit_code == 1
-        assert "❌ './tool' is not a wheel (.whl)" in result.stderr
+        assert "❌ Unsupported package specification './tool'" in result.stderr
 
     @pytest.mark.parametrize(
         "args", [("tool", "--help"), ("tool", "run", "--help")], ids=" ".join

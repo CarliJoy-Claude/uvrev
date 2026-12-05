@@ -579,8 +579,6 @@ uvrev add pandas   # added to myproject
 ```bash
 uvrev tool run mytool --help
 uvrev tool run --from mytool==1.2 --extra fast mytool-cli -v
-uvrev tool run --from ./dist/mytool-1.2-py3-none-any.whl mytool
-uvrev tool run --from "mytool @ https://example.com/mytool-1.2-py3-none-any.whl" mytool
 ```
 
 ```
@@ -588,10 +586,9 @@ uvrev tool run [--from SPEC] [--extra NAME]... [--python PYTHON] [--refresh] COM
 ```
 
 - Without `--from`, `COMMAND` is also the package name.
-- `SPEC` is one of:
-  - `name` or `name==version` from the package index; without a version the latest one is resolved by uv.
-  - The path or URL (`http(s)://`, `file://`) of a wheel, or `name @ URL`.
-    Without `--from`, the command is the normalized package name from the wheel filename.
+- `SPEC` is `name` or `name==version` of a release on the package index; without a version the latest
+  one is resolved by uv. Paths and URLs of wheels are not supported: to run a local wheel, put it in a
+  folder and pass it to uv as index (e.g. `UV_FIND_LINKS=./dist`).
 - `--extra` installs an extra of the package, it can be repeated.
 - `--python` is passed to uv, `--refresh` rebuilds the cached environment.
 - Everything after `COMMAND` is passed to the command unchanged.
@@ -603,13 +600,8 @@ The dependencies are installed with `uv sync --locked`, so a release whose lock 
 Projects with dynamic `dependencies`, `optional-dependencies` or `requires-python` are not supported,
 as uv would need the source tree to build that metadata. A dynamic `version` is fine.
 
-Index releases can not change, so the cached environment of a release is identified by its version.
-A wheel from a path or URL can change with the same version, e.g. after a rebuild.
-So it is identified by its sha256: it is copied (or downloaded) on every run, and a changed wheel gets a new environment.
-URLs are downloaded by uvrev directly with [httpx2](https://github.com/pydantic/httpx2), uv's index credentials are not used for them.
-The download uses the trust store of the OS (or `SSL_CERT_FILE`/`SSL_CERT_DIR`) and timeouts, and an `https` download is never redirected to `http`.
-A `#sha256=<hex>` fragment in a URL is verified, e.g. `https://example.com/mytool-1.2-py3-none-any.whl#sha256=…`.
-Plain `http` URLs without it work, but uvrev warns that the integrity of the wheel is not verified.
+Index releases can not change, so the cached environment of a release is identified by its version
+(use `--refresh` after replacing a wheel of the same version in a local folder).
 sdists, source directories and VCS URLs are not supported, as they would need a build of the source tree.
 To run a tool from its source tree with its locked dependencies, use `uv sync --locked` there.
 

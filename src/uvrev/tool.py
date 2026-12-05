@@ -5,9 +5,8 @@ original ``uv.lock`` and ``pyproject.toml`` of the project in
 ``<name>-<version>.dist-info/extra_metadata/``.
 ``uvrev tool run`` installs the dependencies exactly as pinned in that lock.
 
-The wheel comes from the package index (``name`` or ``name==version``) or from
-a local path or URL. Index releases can not change, so their version identifies
-them. Wheels from a path or URL can, so they are identified by their sha256.
+The wheel comes from the package index (``name`` or ``name==version``).
+Index releases can not change, so their version identifies them.
 """
 
 import hashlib
@@ -22,44 +21,25 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from importlib import metadata
 from itertools import chain
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from types import MappingProxyType
 from typing import Any
-from urllib.parse import unquote, urlsplit
-from urllib.request import url2pathname
 
-import httpx2
 from filelock import FileLock
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.utils import (
-    InvalidWheelFilename,
     NormalizedName,
     canonicalize_name,
-    parse_wheel_filename,
 )
 from packaging.version import Version
 from platformdirs import user_cache_path
 
 from . import constants
-from .commands import UvRunner, UvTool, execute, step
+from .commands import UvRunner, UvTool, execute
 from .exceptions import SubprocessFailure, ToolError
 from .protection import writable
 from .settings import Settings
-from .terminal import warning
 from .types import Runner, Timings
-
-
-@dataclass(frozen=True)
-class WheelLocation:
-    """A wheel given as local path or URL"""
-
-    filename: str
-    version: Version
-    # URL for remote wheels, path for local ones (file:// URLs become paths)
-    source: str
-    remote: bool
-    # expected sha256 from the #sha256=... fragment of an URL
-    sha256: str | None = None
 
 
 @dataclass(frozen=True)
@@ -69,7 +49,6 @@ class ToolSpec:
     name: NormalizedName
     version: Version | None
     requested_name: str
-    wheel: WheelLocation | None = None
 
 
 @dataclass(frozen=True)
@@ -80,22 +59,10 @@ class ToolRequest:
     version: Version
     extras: tuple[NormalizedName, ...]
     python: str | None
-    # local snapshot of a wheel from a path or URL, None for the package index
-    wheel: Path | None = None
-    wheel_sha256: str | None = None
-    # path or URL as given, None for the package index
-    origin: str | None = None
 
     @property
     def requirement(self) -> str:
         return f"{self.name}=={self.version}"
-
-    @property
-    def install_source(self) -> str:
-        """What uv installs: the requirement or the wheel snapshot"""
-        if self.wheel is None:
-            return self.requirement
-        return str(self.wheel)
 
     @property
     def python_args(self) -> tuple[str, ...]:
@@ -103,8 +70,7 @@ class ToolRequest:
 
     @property
     def key(self) -> str:
-        """Cache key: the version and a short hash of the extras, the python request
-        and the sha256 of a wheel from a path or URL
+        """Cache key: the version and a short hash of the extras and the python request
 
         >>> request = ToolRequest(NormalizedName("a"), Version("1.0"), (), None)
         >>> request.key
@@ -112,16 +78,8 @@ class ToolRequest:
         >>> other = ToolRequest(NormalizedName("a"), Version("1.0"), (), "3.13")
         >>> request.key != other.key
         True
-        >>> wheel = ToolRequest(
-        ...     NormalizedName("a"), Version("1.0"), (), None, wheel_sha256="ab"
-        ... )
-        >>> request.key != wheel.key
-        True
         """
-        data: dict[str, object] = {"extras": self.extras, "python": self.python}
-        if self.wheel_sha256 is not None:
-            data["wheel_sha256"] = self.wheel_sha256
-        payload = json.dumps(data)
+        payload = json.dumps({"extras": self.extras, "python": self.python})
         digest = hashlib.sha256(payload.encode()).hexdigest()[:12]
         return f"{self.version}-{digest}"
 
@@ -141,7 +99,6 @@ class Receipt:
     package: str
     version: str
     source: str
-    wheel_sha256: str | None
     uv_lock_sha256: str
     pyproject_sha256: str
     extras: tuple[str, ...]
@@ -164,104 +121,14 @@ def python_args(python: str | None) -> tuple[str, ...]:
     return () if python is None else ("--python", python)
 
 
-def is_url_or_path(spec: str) -> bool:
-    """True if the spec is not a requirement but a URL or path
-
-    >>> [is_url_or_path(s) for s in ("tool==1", "./x", "x.whl", "https://x")]
-    [False, True, True, True]
-    """
-    return (
-        "://" in spec
-        or "/" in spec
-        or "\\" in spec
-        or spec.startswith((".", "~"))
-        or spec.lower().endswith(constants.ARCHIVE_SUFFIXES)
-    )
-
-
-def parse_hash_fragment(fragment: str) -> str | None:
-    """Expected sha256 from an URL fragment like ``sha256=<hex>`` (PEP 503)
-
-    Examples:
-        >>> parse_hash_fragment("")
-        >>> parse_hash_fragment("sha256=" + "A" * 64) == "a" * 64
-        True
-        >>> parse_hash_fragment("md5=abc")
-        Traceback (most recent call last):
-        ...
-        uvrev.exceptions.ToolError: Unsupported hash in the URL fragment '#md5=abc': only #sha256=<hex> is supported
-    """
-    if not fragment:
-        return None
-    algorithm, _, digest = fragment.partition("=")
-    digest = digest.lower()
-    if (
-        algorithm != "sha256"
-        or len(digest) != constants.SHA256_HEX_LENGTH
-        or any(c not in "0123456789abcdef" for c in digest)
-    ):
-        raise ToolError(
-            f"Unsupported hash in the URL fragment '#{fragment}': "
-            "only #sha256=<hex> is supported"
-        )
-    return digest
-
-
-def parse_wheel_location(location: str) -> WheelLocation:
-    """Parse the path or URL of a wheel.
-
-    Examples:
-        >>> parse_wheel_location("https://host/My_Tool-1.0-py3-none-any.whl?x=1")
-        WheelLocation(filename='My_Tool-1.0-py3-none-any.whl', version=<Version('1.0')>, source='https://host/My_Tool-1.0-py3-none-any.whl?x=1', remote=True, sha256=None)
-        >>> parse_wheel_location("file:///wheels/tool-2.0-py3-none-any.whl").source
-        '/wheels/tool-2.0-py3-none-any.whl'
-        >>> parse_wheel_location("dist/tool-2.0-py3-none-any.whl").remote
-        False
-    """
-    parts = urlsplit(location)
-    scheme = parts.scheme.lower()
-    sha256: str | None = None
-    if scheme in ("http", "https"):
-        filename = unquote(PurePosixPath(parts.path).name)
-        source = parts._replace(fragment="").geturl()
-        sha256 = parse_hash_fragment(parts.fragment)
-    elif scheme == "file":
-        source = url2pathname(unquote(parts.path))
-        filename = Path(source).name
-        sha256 = parse_hash_fragment(parts.fragment)
-    elif "://" in location:
-        raise ToolError(
-            f"Unsupported URL '{location}': only http(s) and file URLs of wheels "
-            "are supported, VCS URLs would need a build of the source tree"
-        )
-    else:
-        source = location
-        filename = Path(location).name
-    if not filename.endswith(".whl"):
-        raise ToolError(
-            f"'{location}' is not a wheel (.whl). sdists and source directories "
-            "would need a build of the source tree. To run a tool from its source "
-            "tree with its locked dependencies, use 'uv sync --locked' there."
-        )
-    try:
-        _, version, _, _ = parse_wheel_filename(filename)
-    except InvalidWheelFilename as e:
-        raise ToolError(f"Invalid wheel filename '{filename}': {e}") from None
-    return WheelLocation(
-        filename, version, source, remote=scheme in ("http", "https"), sha256=sha256
-    )
-
-
 def parse_spec(spec: str) -> ToolSpec:
-    """Parse ``name``, ``name==version``, ``name @ URL`` or the path or URL of a wheel
+    """Parse ``name`` or ``name==version`` of a release on the package index
 
     Examples:
         >>> parse_spec("My_Tool")
-        ToolSpec(name='my-tool', version=None, requested_name='My_Tool', wheel=None)
+        ToolSpec(name='my-tool', version=None, requested_name='My_Tool')
         >>> parse_spec("tool==1.2").version
         <Version('1.2')>
-        >>> parse_spec("./dist/My_Tool-1.2-py3-none-any.whl").requested_name
-        'my-tool'
         >>> parse_spec("tool[a,b]")
         Traceback (most recent call last):
         ...
@@ -269,24 +136,22 @@ def parse_spec(spec: str) -> ToolSpec:
         >>> parse_spec("tool>=1")
         Traceback (most recent call last):
         ...
-        uvrev.exceptions.ToolError: Unsupported package specification 'tool>=1'. Give 'name', 'name==version' or the path or URL of a wheel
+        uvrev.exceptions.ToolError: Unsupported package specification 'tool>=1'. Give 'name' or 'name==version' of a release on the package index
+        >>> parse_spec("dist/tool-1.0-py3-none-any.whl")
+        Traceback (most recent call last):
+        ...
+        uvrev.exceptions.ToolError: Unsupported package specification 'dist/tool-1.0-py3-none-any.whl'. Give 'name' or 'name==version' of a release on the package index
     """
+    unsupported = ToolError(
+        f"Unsupported package specification '{spec}'. {constants.SUPPORTED_SPEC}"
+    )
+    # a wheel filename like tool-1.0-py3-none-any.whl is a valid name
+    if spec.lower().endswith(constants.ARCHIVE_SUFFIXES):
+        raise unsupported
     try:
         requirement = Requirement(spec)
-    except InvalidRequirement as e:
-        # paths and URLs are no valid requirements, "name @ URL" is
-        if "@" in spec or not is_url_or_path(spec):
-            raise ToolError(
-                f"Invalid package specification '{spec}': {e}. {constants.SUPPORTED_SPEC}"
-            ) from None
-        wheel = parse_wheel_location(spec)
-        name = canonicalize_name(parse_wheel_filename(wheel.filename)[0])
-        return ToolSpec(name, wheel.version, name, wheel)
-    if requirement.url is None and is_url_or_path(spec):
-        # a wheel filename like tool-1.0-py3-none-any.whl is a valid name
-        wheel = parse_wheel_location(spec)
-        name = canonicalize_name(parse_wheel_filename(wheel.filename)[0])
-        return ToolSpec(name, wheel.version, name, wheel)
+    except InvalidRequirement:
+        raise unsupported from None
     if requirement.extras:
         options = " ".join(f"--extra {e}" for e in sorted(requirement.extras))
         raise ToolError(
@@ -294,129 +159,28 @@ def parse_spec(spec: str) -> ToolSpec:
         )
     name = canonicalize_name(requirement.name)
     specifiers = tuple(requirement.specifier)
-
-    if requirement.url is not None and requirement.marker is None:
-        wheel = parse_wheel_location(requirement.url)
-        wheel_name = canonicalize_name(parse_wheel_filename(wheel.filename)[0])
-        if wheel_name != name:
-            raise ToolError(
-                f"The wheel {wheel.filename} is '{wheel_name}', not '{name}'"
-            )
-        return ToolSpec(name, wheel.version, requirement.name, wheel)
-
-    if not specifiers and requirement.marker is None:
+    if requirement.url is not None or requirement.marker is not None:
+        raise unsupported
+    if not specifiers:
         return ToolSpec(name, None, requirement.name)
     if (
         len(specifiers) != 1
-        or requirement.marker is not None
         or specifiers[0].operator != "=="
         or specifiers[0].version.endswith("*")
     ):
-        raise ToolError(
-            f"Unsupported package specification '{spec}'. {constants.SUPPORTED_SPEC}"
-        )
+        raise unsupported
     return ToolSpec(name, Version(specifiers[0].version), requirement.name)
 
 
-def refuse_insecure_redirect(request: httpx2.Request) -> None:
-    """Request hook: an https download must not be redirected to http"""
-    if request.url.scheme != "https":
-        raise ToolError(f"Refusing the redirect from https to insecure {request.url}")
-
-
-def download(
-    url: str, target: Path, transport: httpx2.BaseTransport | None = None
-) -> None:
-    """Download with the trust store of the OS, timeouts and safe redirects.
-
-    Args:
-        transport: Only for tests
-    """
-    hooks: dict[str, list[Any]] = {}
-    if urlsplit(url).scheme == "https":
-        hooks["request"] = [refuse_insecure_redirect]
-    try:
-        with (
-            httpx2.Client(
-                follow_redirects=True,
-                timeout=constants.DOWNLOAD_TIMEOUT,
-                event_hooks=hooks,
-                transport=transport,
-            ) as client,
-            client.stream("GET", url) as response,
-        ):
-            response.raise_for_status()
-            with target.open("wb") as file:
-                for chunk in response.iter_bytes():
-                    file.write(chunk)
-    except httpx2.HTTPError as e:
-        raise ToolError(f"Can not download the wheel {url}: {e}") from None
-
-
-type Downloader = Callable[[str, Path], None]
-
-
-def fetch_wheel(
-    wheel: WheelLocation,
-    directory: Path,
-    timings: Timings,
-    download_file: Downloader = download,
-) -> Path:
-    """Copy or download the wheel into the directory.
-
-    The snapshot is hashed and installed, so a wheel that is rebuilt or replaced
-    meanwhile can not lead to an environment that does not match the hash.
-    """
-    target = directory / wheel.filename
-    if wheel.remote:
-        if urlsplit(wheel.source).scheme == "http" and wheel.sha256 is None:
-            warning(
-                f"{wheel.source} is downloaded over plain http without "
-                "#sha256=<hex> in the URL, so its integrity is not verified"
-            )
-        with step(timings, f"download({wheel.source})"):
-            download_file(wheel.source, target)
-    else:
-        try:
-            shutil.copyfile(Path(wheel.source).expanduser(), target)
-        except OSError as e:
-            raise ToolError(f"Can not read the wheel {wheel.source}: {e}") from None
-    return target
-
-
 def tool_request(
-    spec: ToolSpec,
-    extras: Sequence[str],
-    python: str | None,
-    directory: Path,
-    uv: UvRunner,
-    timings: Timings,
-    download_file: Downloader = download,
+    spec: ToolSpec, extras: Sequence[str], python: str | None, uv: UvRunner
 ) -> ToolRequest:
-    """Resolve the version or fetch the wheel (into the directory)"""
-    normalized_extras = normalize_extras(extras)
-    if spec.wheel is not None:
-        wheel = fetch_wheel(spec.wheel, directory, timings, download_file)
-        digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
-        if spec.wheel.sha256 is not None and digest != spec.wheel.sha256:
-            raise ToolError(
-                f"The sha256 of {spec.wheel.source} is {digest}, "
-                f"but {spec.wheel.sha256} was expected"
-            )
-        return ToolRequest(
-            spec.name,
-            spec.wheel.version,
-            normalized_extras,
-            python,
-            wheel=wheel,
-            wheel_sha256=digest,
-            origin=spec.wheel.source,
-        )
+    """Resolve the version, if none is given"""
     if spec.version is None:
         version = resolve_version(spec.name, python, uv)
     else:
         version = spec.version
-    return ToolRequest(spec.name, version, normalized_extras, python)
+    return ToolRequest(spec.name, version, normalize_extras(extras), python)
 
 
 def parse_resolved_version(output: str, name: NormalizedName) -> Version:
@@ -603,7 +367,6 @@ def has_receipt(directory: Path, request: ToolRequest) -> bool:
     expected = {
         "package": request.name,
         "version": str(request.version),
-        "wheel_sha256": request.wheel_sha256,
     }
     return isinstance(data, dict) and all(
         data.get(key) == value for key, value in expected.items()
@@ -665,7 +428,7 @@ def build_environment(
             "--target",
             target,
             *request.python_args,
-            request.install_source,
+            request.requirement,
             env=env,
         )
         embedded = read_embedded(find_dist_info(Path(target), request.name))
@@ -685,7 +448,7 @@ def build_environment(
         "--no-deps",
         "--only-binary",
         request.name,
-        request.install_source,
+        request.requirement,
         env=env,
     )
     uv("pip", "check", "--python", str(venv), env=env)
@@ -693,8 +456,7 @@ def build_environment(
     Receipt(
         package=request.name,
         version=str(request.version),
-        source=request.origin or request.requirement,
-        wheel_sha256=request.wheel_sha256,
+        source=request.requirement,
         uv_lock_sha256=hashlib.sha256(embedded.lock).hexdigest(),
         pyproject_sha256=hashlib.sha256(embedded.pyproject).hexdigest(),
         extras=request.extras,
@@ -715,7 +477,6 @@ class ToolServices:
     uv and the tool itself are started by the runner of the call.
     """
 
-    download: Downloader = download
     build: Builder = build_environment
     # lock of an environment, so parallel runs don't build it twice
     lock: LockFactory = FileLock
@@ -812,20 +573,11 @@ def run_tool(
         )
 
     services = services or ToolServices()
-    with tempfile.TemporaryDirectory(prefix="uvrev-wheel-") as directory:
-        request = tool_request(
-            spec,
-            extras,
-            python,
-            Path(directory),
-            UvTool(runner, timings),
-            timings,
-            services.download,
-        )
-        venv = (
-            ensure_environment(request, refresh, settings, runner, timings, services)
-            / ".venv"
-        )
+    request = tool_request(spec, extras, python, UvTool(runner, timings))
+    directory = ensure_environment(
+        request, refresh, settings, runner, timings, services
+    )
+    venv = directory / ".venv"
     executable = script_path(venv, command)
     if not executable.is_file():
         scripts = console_scripts(venv, request.name)

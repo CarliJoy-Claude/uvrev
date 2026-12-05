@@ -15,6 +15,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Removed
 
+- `uvrev tool run` only installs releases from the package index (`name` or `name==version`), no longer
+  wheels from a path or URL (`--from ./dist/x.whl`, `name @ URL`, `#sha256=` fragments). A local wheel
+  can be given to uv as index, e.g. `UV_FIND_LINKS=./dist`. The dependency `httpx2` is removed.
 - The fast repair after `uvrev unprotect` by the ctime of the files: the repair always compares every
   file with its hash, like `uvrev verify --fix`, and creates the files of the venv itself again.
   `uvrev unprotect` no longer ignores Ctrl+C and no longer warns about an unknown time: the mark is

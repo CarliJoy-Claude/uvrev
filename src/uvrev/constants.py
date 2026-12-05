@@ -10,7 +10,6 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Final
 
-import httpx2
 from packaging.utils import NormalizedName, canonicalize_name
 from platformdirs import user_config_path
 
@@ -132,11 +131,8 @@ DYNAMIC_NEEDS_SOURCE: Final[tuple[str, ...]] = (
     "optional-dependencies",
     "requires-python",
 )
-# connect, read, write and pool timeout of each operation, not of the whole download
-DOWNLOAD_TIMEOUT: Final[httpx2.Timeout] = httpx2.Timeout(30.0)
-SHA256_HEX_LENGTH: Final[int] = 64
 SUPPORTED_SPEC: Final[str] = (
-    "Give 'name', 'name==version' or the path or URL of a wheel"
+    "Give 'name' or 'name==version' of a release on the package index"
 )
 
 # --- verify.py

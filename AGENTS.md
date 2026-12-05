@@ -124,7 +124,7 @@ project folder. Environments are uv projects with `[tool.uv] package = false`.
     real implementation (e.g. `uv: UvRunner = uv_tool`),
   - bigger flows take a frozen service object: `Services` in `reporting.py`
     (settings, verify, tool services) and `ToolServices` in `tool.py`
-    (uv runner, download, build, lock). Tests pass their own, e.g.
+    (build, lock). Tests pass their own, e.g.
     `CliRunner().invoke(cli, args, obj=Services(...))`,
   - logic that only computes something is a pure function, tested directly
     (e.g. `uv_environ()` instead of intercepting `subprocess.run`),
