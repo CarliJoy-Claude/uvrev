@@ -15,8 +15,14 @@ import click
 from platformdirs import user_data_path
 
 from . import constants
-from .parser import absolute_python_request
-from .reporting import get_settings, get_settings_or_defaults
+from .interpreter import pinnable_interpreter
+from .parser import absolute_python_request, is_python_path
+from .reporting import (
+    get_runner_or_default,
+    get_services,
+    get_settings_or_defaults,
+    get_timings,
+)
 from .terminal import warning
 from .types import UVRevProject
 
@@ -27,7 +33,8 @@ def get_base_dir() -> Path:
     Returns:
         Path UVREV_BASE or user data path for uvrev
     """
-    if custom_base := os.getenv("UVREV_BASE"):
+    # empty: like unset
+    if custom_base := os.getenv("UVREV_BASE", ""):
         base = Path(custom_base)
     else:
         base = user_data_path("uvrev")
@@ -47,8 +54,12 @@ def warn_if_incomplete(project: UVRevProject) -> None:
 
 def named_project(ctx: click.Context | None, name: str | None) -> UVRevProject:
     """The environment with the given name (default: ``base``), existing or not"""
+    services = get_services(ctx)
     return UVRevProject(
-        get_base_dir() / (name or constants.DEFAULT_ENV), get_settings(ctx)
+        get_base_dir() / (name or constants.DEFAULT_ENV),
+        services.settings,
+        services.runner,
+        services.timings,
     )
 
 
@@ -56,9 +67,11 @@ def find_project(
     ctx: click.Context | None, param: click.Parameter | None, value: str | None
 ) -> UVRevProject:
     """Find the environment for --env (see README, Environment Selection)"""
-    settings = get_settings(ctx)
-    if value is None and (venv := os.getenv("VIRTUAL_ENV")) and venv != sys.prefix:
-        proj = UVRevProject(Path(venv).parent, settings)
+    services = get_services(ctx)
+    if value is None and (venv := os.getenv("VIRTUAL_ENV", "")) and venv != sys.prefix:
+        proj = UVRevProject(
+            Path(venv).parent, services.settings, services.runner, services.timings
+        )
         if proj.exists():
             warn_if_incomplete(proj)
             return proj
@@ -67,7 +80,9 @@ def find_project(
         )
 
     name = value or constants.DEFAULT_ENV
-    proj = UVRevProject(get_base_dir() / name, settings)
+    proj = UVRevProject(
+        get_base_dir() / name, services.settings, services.runner, services.timings
+    )
 
     if not proj.exists():
         raise click.BadParameter(
@@ -91,8 +106,12 @@ def env_option_callback(
         # raised by ReportingCommand.invoke, the command is not executed
         ctx.meta[constants.DEFERRED_ERROR] = e
         # a placeholder: the command is not executed, only its failure reported
+        # (with the path the environment would have)
         return UVRevProject(
-            Path(value or constants.DEFAULT_ENV), get_settings_or_defaults(ctx)
+            get_base_dir() / (value or constants.DEFAULT_ENV),
+            get_settings_or_defaults(ctx),
+            get_runner_or_default(ctx),
+            get_timings(ctx),
         )
 
 
@@ -148,7 +167,19 @@ def dry_run_option[F: Callable[..., Any]](f: F) -> F:
 
 
 def python_request_callback(
-    _ctx: click.Context | None, _param: click.Parameter | None, value: str | None
+    ctx: click.Context | None, _param: click.Parameter | None, value: str | None
 ) -> str | None:
-    """A relative path of an interpreter refers to the working directory"""
-    return absolute_python_request(value, Path.cwd()) if value else value
+    """The Python request to pin for the one given by the user.
+
+    A relative path of an interpreter refers to the working directory, and the
+    interpreter a launcher starts is pinned instead of it (``pinnable_interpreter``).
+    An empty request is no request (None), like a missing one.
+    """
+    if value is None or value == "":
+        return None
+    if not is_python_path(value):
+        return value
+    python = Path(absolute_python_request(value, Path.cwd()))
+    return str(
+        pinnable_interpreter(python, get_runner_or_default(ctx), get_timings(ctx))
+    )

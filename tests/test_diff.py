@@ -1,209 +1,116 @@
-from collections.abc import Mapping
+"""The differences between two states and the changelog of a revision"""
 
-import pytest
 from packaging.specifiers import SpecifierSet
-from packaging.utils import NormalizedName
+from packaging.utils import NormalizedName, canonicalize_name
 from packaging.version import Version
 
 from uvrev.differ import Changes, Diff, VersionChange, create_changelog
 
 
+def deps(**specifiers: str) -> dict[NormalizedName, SpecifierSet | None]:
+    """Dependencies by name, "" is a dependency without constraint"""
+    return {
+        canonicalize_name(name): SpecifierSet(spec) if spec else None
+        for name, spec in specifiers.items()
+    }
+
+
+def pins(**versions: str) -> dict[NormalizedName, Version]:
+    """Locked versions by name"""
+    return {canonicalize_name(name): Version(v) for name, v in versions.items()}
+
+
 class TestDiffLines:
-    """Tests for Diff.lines."""
+    def test_added(self) -> None:
+        diff = Diff(deps(pandas=">=1.0"), deps(pandas=">=1.0", numpy="", scipy=">=1.5"))
 
-    # Package additions
-    @pytest.mark.parametrize(
-        ("old", "new", "expected_count"),
-        [
-            ({"pandas": ">=1.0"}, {"pandas": ">=1.0", "numpy": ""}, 1),
-            ({}, {"pandas": ">=2.0", "numpy": "", "scipy": ">=1.5"}, 3),
-            (
-                {"pandas": ">=1.0"},
-                {"pandas": ">=1.0", "numpy": "", "scipy": ">=1.5"},
-                2,
-            ),
-        ],
-    )
-    def test_additions(
-        self,
-        old: Mapping[NormalizedName, str],
-        new: Mapping[NormalizedName, str],
-        expected_count: int,
-    ) -> None:
-        """Detect package additions."""
-        diff = Diff(old, new).lines()
-        additions = [line for line in diff if line.strip().startswith("+")]
+        assert diff.lines() == ("    +numpy", "    +scipy>=1.5")
 
-        assert len(additions) == expected_count
+    def test_removed(self) -> None:
+        diff = Diff(deps(pandas=">=1.0", numpy="", scipy=">=1.5"), deps(pandas=">=1.0"))
 
-    # Package removals
-    @pytest.mark.parametrize(
-        ("old", "new", "expected_count"),
-        [
-            ({"pandas": ">=1.0", "numpy": ""}, {"pandas": ">=1.0"}, 1),
-            ({"pandas": ">=2.0", "numpy": "", "scipy": ">=1.5"}, {}, 3),
-            (
-                {"pandas": ">=1.0", "numpy": "", "scipy": ">=1.5"},
-                {"pandas": ">=1.0"},
-                2,
-            ),
-        ],
-    )
-    def test_removals(
-        self,
-        old: Mapping[NormalizedName, str],
-        new: Mapping[NormalizedName, str],
-        expected_count: int,
-    ) -> None:
-        """Detect package removals."""
-        diff = Diff(old, new).lines()
-        removals = [line for line in diff if line.strip().startswith("-")]
+        assert diff.lines() == ("    -numpy", "    -scipy>=1.5")
 
-        assert len(removals) == expected_count
+    def test_updated(self) -> None:
+        diff = Diff(
+            deps(pandas=">=1.0", numpy=">=1.20"), deps(pandas=">=2.0", numpy=">=1.24")
+        )
 
-    # Package updates
-    @pytest.mark.parametrize(
-        ("old", "new", "expected_count"),
-        [
-            ({"pandas": ">=1.0"}, {"pandas": ">=2.0"}, 1),
-            (
-                {"pandas": ">=1.0", "numpy": ">=1.20"},
-                {"pandas": ">=2.0", "numpy": ">=1.24"},
-                2,
-            ),
-        ],
-    )
-    def test_updates(
-        self,
-        old: Mapping[NormalizedName, str],
-        new: Mapping[NormalizedName, str],
-        expected_count: int,
-    ) -> None:
-        """Detect package updates."""
-        diff = Diff(old, new).lines()
-        updates = [line for line in diff if "^" in line]
+        assert diff.lines() == (
+            "    ^numpy>=1.20 → numpy>=1.24",
+            "    ^pandas>=1.0 → pandas>=2.0",
+        )
 
-        assert len(updates) == expected_count
-        for line in updates:
-            assert "→" in line
+    def test_sorted(self) -> None:
+        """Grouped by the kind of the change (+, -, ^, v), then by name"""
+        diff = Diff(
+            deps(pandas=">=1.0", numpy="", six=""),
+            deps(pandas=">=2.0", scipy="", attrs=""),
+        )
 
-    def test_no_changes(self) -> None:
-        """No changes returns placeholder."""
-        old = {NormalizedName("pandas"): ">=1.0", NormalizedName("numpy"): ""}
-        new = {NormalizedName("pandas"): ">=1.0", NormalizedName("numpy"): ""}
+        assert diff.lines() == (
+            "    +attrs",
+            "    +scipy",
+            "    -numpy",
+            "    -six",
+            "    ^pandas>=1.0 → pandas>=2.0",
+        )
 
-        diff = Diff(old, new).lines()
+    def test_unchanged(self) -> None:
+        state = deps(pandas=">=1.0", numpy="")
 
-        assert diff == ()
-
-    def test_empty_dicts(self) -> None:
-        """Empty dictionaries return placeholder."""
-        diff = Diff({}, {}).lines()
-
-        assert diff == ()
-
-    def test_output_sorted(self) -> None:
-        """Output is sorted alphabetically."""
-        old: Mapping[NormalizedName, str] = {}
-        new: Mapping[NormalizedName, str] = {
-            NormalizedName("scipy"): ">=1.5",
-            NormalizedName("numpy"): "",
-            NormalizedName("pandas"): ">=2.0",
-        }
-
-        diff = Diff(old, new).lines()
-
-        packages = [
-            line.strip()[1:].split(">=")[0].split("~=")[0].split("==")[0]
-            for line in diff
-            if line.strip().startswith("+")
-        ]
-
-        assert packages == sorted(packages)
+        assert Diff(state, state).lines() == ()
+        assert Diff().lines() == ()
 
 
 class TestCreateChangelog:
-    """Tests for create_changelog function."""
-
-    # Both dependencies and packages change
     def test_mixed_changes(self) -> None:
-        """Both dependencies and packages change."""
-        old_deps: dict[str, None] = {"pandas": None}
-        new_deps: dict[str, None] = {"pandas": None, "numpy": None}
-        old_pkgs = {"pandas": Version("1.0.0")}
-        new_pkgs = {"pandas": Version("2.0.0"), "numpy": Version("1.24.0")}
+        changelog = create_changelog(
+            Diff(deps(pandas=""), deps(pandas="", numpy="")),
+            Diff(pins(pandas="1.0.0"), pins(pandas="2.0.0", numpy="1.24.0")),
+        )
 
-        changelog = create_changelog(Diff(old_deps, new_deps), Diff(old_pkgs, new_pkgs))  # type: ignore[arg-type]
+        assert changelog == (
+            "\n  Dependencies:\n"
+            "    +numpy\n"
+            "  Pinned Versions:\n"
+            "    +numpy==1.24.0\n"
+            "    ^pandas==1.0.0 → pandas==2.0.0\n"
+        )
 
-        assert "Dependencies:" in changelog
-        assert "+numpy" in changelog
-        assert "Pinned Versions:" in changelog
-        assert "pandas" in changelog
-        assert "1.0.0" in changelog
-        assert "2.0.0" in changelog
-
-    # Only dependencies change
     def test_only_dependencies_changed(self) -> None:
-        """Only dependencies change."""
-        old_deps: dict[str, None] = {"pandas": None}
-        new_deps: dict[str, None] = {"pandas": None, "numpy": None}
-        old_pkgs: dict[str, Version] = {}
-        new_pkgs: dict[str, Version] = {}
+        changelog = create_changelog(
+            Diff(deps(pandas=""), deps(pandas="", numpy="")), Diff()
+        )
 
-        changelog = create_changelog(Diff(old_deps, new_deps), Diff(old_pkgs, new_pkgs))  # type: ignore[arg-type]
+        assert changelog == "\n  Dependencies:\n    +numpy\n"
 
-        assert "Dependencies:" in changelog
-        assert "+numpy" in changelog
-        assert "Pinned Versions:" not in changelog
-
-    # Only packages change
     def test_only_packages_changed(self) -> None:
-        """Only packages change."""
-        old_deps: dict[str, None] = {}
-        new_deps: dict[str, None] = {}
-        old_pkgs = {"pandas": Version("1.0.0")}
-        new_pkgs = {"pandas": Version("2.0.0")}
+        changelog = create_changelog(
+            Diff(), Diff(pins(pandas="1.0.0"), pins(pandas="2.0.0"))
+        )
 
-        changelog = create_changelog(Diff(old_deps, new_deps), Diff(old_pkgs, new_pkgs))  # type: ignore[arg-type]
+        assert changelog == "\n  Pinned Versions:\n    ^pandas==1.0.0 → pandas==2.0.0\n"
 
-        assert "Dependencies:" not in changelog
-        assert "Pinned Versions:" in changelog
-        assert "1.0.0" in changelog
-        assert "2.0.0" in changelog
-
-    # No changes
     def test_no_changes(self) -> None:
-        """No changes returns placeholder."""
-        old_deps: dict[str, None] = {"pandas": None}
-        new_deps: dict[str, None] = {"pandas": None}
-        old_pkgs = {"pandas": Version("1.0.0")}
-        new_pkgs = {"pandas": Version("1.0.0")}
-
-        changelog = create_changelog(Diff(old_deps, new_deps), Diff(old_pkgs, new_pkgs))  # type: ignore[arg-type]
+        """A placeholder, also if the states are not empty"""
+        changelog = create_changelog(
+            Diff(deps(pandas=""), deps(pandas="")),
+            Diff(pins(pandas="1.0.0"), pins(pandas="1.0.0")),
+        )
 
         assert changelog == "(no changes)"
-
-    # All empty states
-    def test_empty_states(self) -> None:
-        """All empty states return placeholder."""
-        old_deps: dict[str, None] = {}
-        new_deps: dict[str, None] = {}
-        old_pkgs: dict[str, Version] = {}
-        new_pkgs: dict[str, Version] = {}
-
-        changelog = create_changelog(Diff(old_deps, new_deps), Diff(old_pkgs, new_pkgs))  # type: ignore[arg-type]
-
-        assert changelog == "(no changes)"
+        assert create_changelog(Diff(), Diff()) == "(no changes)"
 
 
 class TestDiff:
     """Tests for the structured Diff."""
 
     def test_kinds(self) -> None:
-        old = {"pandas": Version("1.0"), "numpy": Version("1.0"), "six": Version("1")}
-        new = {"pandas": Version("2.0"), "scipy": Version("1.5"), "six": Version("1")}
+        old = pins(pandas="1.0", numpy="1.0", six="1")
+        new = pins(pandas="2.0", scipy="1.5", six="1")
 
-        diff = Diff(old, new)  # type: ignore[arg-type]
+        diff = Diff(old, new)
 
         assert diff.changes() == Changes(
             added=(NormalizedName("scipy"),),
@@ -219,14 +126,14 @@ class TestDiff:
         }
 
     def test_downgrade_is_update_and_downgrade(self) -> None:
-        diff = Diff({"pandas": Version("2.0")}, {"pandas": Version("1.0")})  # type: ignore[dict-item]
+        diff = Diff(pins(pandas="2.0"), pins(pandas="1.0"))
 
         assert diff.updated == ("pandas",)
         assert diff.downgraded == ("pandas",)
 
     def test_specifier_none_is_empty_string(self) -> None:
         """An unconstrained dependency is "", an absent one None"""
-        diff = Diff({"numpy": SpecifierSet(">=1")}, {"numpy": None, "pandas": None})  # type: ignore[dict-item]
+        diff = Diff(deps(numpy=">=1"), deps(numpy="", pandas=""))
 
         assert diff.versions() == {
             "numpy": VersionChange(old=">=1", new=""),
@@ -245,10 +152,10 @@ class TestDiff:
 
     def test_immutable(self) -> None:
         """Changing the given states does not change the diff"""
-        old = {NormalizedName("pandas"): Version("1.0")}
+        old = pins(pandas="1.0")
         diff = Diff(old, {})
 
-        old[NormalizedName("numpy")] = Version("1.0")
+        old.update(pins(numpy="1.0"))
 
         assert diff.removed == ("pandas",)
 
@@ -257,10 +164,7 @@ class TestDowngrade:
     """Downgraded versions are shown separately from upgrades"""
 
     def test_downgraded(self) -> None:
-        diff = Diff(
-            {"pandas": Version("2.0"), "numpy": Version("1.0")},  # type: ignore[dict-item]
-            {"pandas": Version("1.0"), "numpy": Version("2.0")},  # type: ignore[dict-item]
-        )
+        diff = Diff(pins(pandas="2.0", numpy="1.0"), pins(pandas="1.0", numpy="2.0"))
 
         assert diff.downgraded == ("pandas",)
         assert diff.upgraded == ("numpy",)
@@ -279,10 +183,7 @@ class TestDowngrade:
 
     def test_specifiers_are_no_downgrades(self) -> None:
         """Specifiers can not be compared, so they are always updated"""
-        diff = Diff(
-            {"pandas": SpecifierSet(">=2"), "numpy": None},  # type: ignore[dict-item]
-            {"pandas": SpecifierSet(">=1"), "numpy": SpecifierSet(">=1")},  # type: ignore[dict-item]
-        )
+        diff = Diff(deps(pandas=">=2", numpy=""), deps(pandas=">=1", numpy=">=1"))
 
         assert diff.downgraded == ()
         assert diff.upgraded == ("numpy", "pandas")
@@ -290,7 +191,7 @@ class TestDowngrade:
     def test_changelog(self) -> None:
         changelog = create_changelog(
             Diff(),
-            Diff({"pandas": Version("2.0")}, {"pandas": Version("1.0")}),  # type: ignore[dict-item]
+            Diff(pins(pandas="2.0"), pins(pandas="1.0")),
         )
 
         assert "vpandas==2.0 → pandas==1.0" in changelog
@@ -300,7 +201,7 @@ class TestDowngrade:
         changelog = create_changelog(
             Diff(),
             Diff(),
-            Diff({"python": Version("3.12.3")}, {"python": Version("3.12.9")}),  # type: ignore[dict-item]
+            Diff(pins(python="3.12.3"), pins(python="3.12.9")),
         )
 
         assert changelog == "\n  Python:\n    ^python==3.12.3 → python==3.12.9\n"

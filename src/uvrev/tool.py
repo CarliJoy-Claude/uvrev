@@ -14,7 +14,6 @@ import hashlib
 import json
 import os
 import shutil
-import subprocess
 import tempfile
 import tomllib
 from collections.abc import Callable, Mapping, Sequence
@@ -42,11 +41,12 @@ from packaging.version import Version
 from platformdirs import user_cache_path
 
 from . import constants
-from .commands import UvRunner, show_cmd, uv_tool
+from .commands import UvRunner, UvTool, execute, step
 from .exceptions import SubprocessFailure, ToolError
 from .protection import writable
 from .settings import Settings
 from .terminal import warning
+from .types import Runner, Timings
 
 
 @dataclass(frozen=True)
@@ -99,9 +99,7 @@ class ToolRequest:
 
     @property
     def python_args(self) -> tuple[str, ...]:
-        if self.python is None:
-            return ()
-        return ("--python", self.python)
+        return python_args(self.python)
 
     @property
     def key(self) -> str:
@@ -155,6 +153,15 @@ class Receipt:
         tmp = directory / f"{constants.RECEIPT_NAME}.tmp"
         tmp.write_text(json.dumps(asdict(self), indent=2) + "\n")
         tmp.replace(directory / constants.RECEIPT_NAME)
+
+
+def python_args(python: str | None) -> tuple[str, ...]:
+    """The arguments of uv for a Python request
+
+    >>> python_args("3.13"), python_args(None)
+    (('--python', '3.13'), ())
+    """
+    return () if python is None else ("--python", python)
 
 
 def is_url_or_path(spec: str) -> bool:
@@ -350,7 +357,10 @@ type Downloader = Callable[[str, Path], None]
 
 
 def fetch_wheel(
-    wheel: WheelLocation, directory: Path, download_file: Downloader = download
+    wheel: WheelLocation,
+    directory: Path,
+    timings: Timings,
+    download_file: Downloader = download,
 ) -> Path:
     """Copy or download the wheel into the directory.
 
@@ -364,8 +374,8 @@ def fetch_wheel(
                 f"{wheel.source} is downloaded over plain http without "
                 "#sha256=<hex> in the URL, so its integrity is not verified"
             )
-        show_cmd(("download", wheel.source))
-        download_file(wheel.source, target)
+        with step(timings, f"download({wheel.source})"):
+            download_file(wheel.source, target)
     else:
         try:
             shutil.copyfile(Path(wheel.source).expanduser(), target)
@@ -379,13 +389,14 @@ def tool_request(
     extras: Sequence[str],
     python: str | None,
     directory: Path,
-    uv: UvRunner = uv_tool,
+    uv: UvRunner,
+    timings: Timings,
     download_file: Downloader = download,
 ) -> ToolRequest:
     """Resolve the version or fetch the wheel (into the directory)"""
     normalized_extras = normalize_extras(extras)
     if spec.wheel is not None:
-        wheel = fetch_wheel(spec.wheel, directory, download_file)
+        wheel = fetch_wheel(spec.wheel, directory, timings, download_file)
         digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
         if spec.wheel.sha256 is not None and digest != spec.wheel.sha256:
             raise ToolError(
@@ -448,7 +459,8 @@ def normalize_extras(extras: Sequence[str]) -> tuple[NormalizedName, ...]:
 
 def get_cache_dir() -> Path:
     """Cache directory of uvrev, can be changed with UVREV_CACHE"""
-    if custom := os.getenv("UVREV_CACHE"):
+    # empty: like unset
+    if custom := os.getenv("UVREV_CACHE", ""):
         return Path(custom)
     return user_cache_path("uvrev")
 
@@ -466,13 +478,8 @@ def uv_environment(venv: Path | None = None) -> Mapping[str, str]:
     return MappingProxyType(env)
 
 
-def resolve_version(
-    name: NormalizedName, python: str | None, uv: UvRunner = uv_tool
-) -> Version:
+def resolve_version(name: NormalizedName, python: str | None, uv: UvRunner) -> Version:
     """Resolve the latest version with uv's index configuration and credentials"""
-    python_args: tuple[str, ...] = ()
-    if python is not None:
-        python_args = ("--python", python)
     output = uv(
         "pip",
         "compile",
@@ -481,7 +488,7 @@ def resolve_version(
         "--no-header",
         "--no-annotate",
         "--quiet",
-        *python_args,
+        *python_args(python),
         env=uv_environment(),
         stdin=f"{name}\n",
         capture_stdout=True,
@@ -577,11 +584,11 @@ def check_embedded(
         )
 
 
-def get_uv_version(env: Mapping[str, str], uv: UvRunner = uv_tool) -> str:
+def get_uv_version(env: Mapping[str, str], uv: UvRunner) -> str:
     """Version of uv
 
-    >>> get_uv_version(os.environ).count(".") >= 1
-    True
+    >>> get_uv_version({}, lambda *args, **kwargs: "uv 0.13.6 (x86_64-unknown-linux-gnu)")
+    '0.13.6'
     """
     output = uv("--version", env=env, capture_stdout=True)
     return output.strip().removeprefix("uv ").split(" ")[0]
@@ -593,11 +600,13 @@ def has_receipt(directory: Path, request: ToolRequest) -> bool:
         data = json.loads((directory / constants.RECEIPT_NAME).read_text())
     except (OSError, ValueError):
         return False
-    return (
-        isinstance(data, dict)
-        and data.get("package") == request.name
-        and data.get("version") == str(request.version)
-        and data.get("wheel_sha256") == request.wheel_sha256
+    expected = {
+        "package": request.name,
+        "version": str(request.version),
+        "wheel_sha256": request.wheel_sha256,
+    }
+    return isinstance(data, dict) and all(
+        data.get(key) == value for key, value in expected.items()
     )
 
 
@@ -605,7 +614,7 @@ def sync_dependencies(
     directory: Path,
     request: ToolRequest,
     env: Mapping[str, str],
-    uv: UvRunner = uv_tool,
+    uv: UvRunner,
 ) -> None:
     """Install the locked dependencies without the project itself"""
     extra_args = tuple(chain.from_iterable(("--extra", e) for e in request.extras))
@@ -633,7 +642,7 @@ def sync_dependencies(
 
 
 def build_environment(
-    directory: Path, request: ToolRequest, settings: Settings, uv: UvRunner = uv_tool
+    directory: Path, request: ToolRequest, settings: Settings, uv: UvRunner
 ) -> None:
     """Build the environment in place (venvs are not relocatable)"""
     directory.mkdir(parents=True)
@@ -701,9 +710,11 @@ type LockFactory = Callable[[Path], AbstractContextManager[object]]
 
 @dataclass(frozen=True)
 class ToolServices:
-    """External services of ``uvrev tool run``, tests can replace them"""
+    """External services of ``uvrev tool run``, tests can replace them.
 
-    uv: UvRunner = uv_tool
+    uv and the tool itself are started by the runner of the call.
+    """
+
     download: Downloader = download
     build: Builder = build_environment
     # lock of an environment, so parallel runs don't build it twice
@@ -714,6 +725,8 @@ def ensure_environment(
     request: ToolRequest,
     refresh: bool,
     settings: Settings,
+    runner: Runner,
+    timings: Timings,
     services: ToolServices | None = None,
 ) -> Path:
     """Get the directory of a complete environment, build it if necessary.
@@ -732,10 +745,10 @@ def ensure_environment(
             # built by a parallel run while waiting for the lock
             return directory
         # a protected venv can only be deleted when it is writable
-        with writable(directory / ".venv", settings):
+        with writable(directory / ".venv", settings, runner, timings):
             shutil.rmtree(directory, ignore_errors=True)
             try:
-                services.build(directory, request, settings, services.uv)
+                services.build(directory, request, settings, UvTool(runner, timings))
             except BaseException:
                 shutil.rmtree(directory, ignore_errors=True)
                 raise
@@ -779,6 +792,8 @@ def run_tool(
     python: str | None,
     refresh: bool,
     settings: Settings,
+    runner: Runner,
+    timings: Timings,
     services: ToolServices | None = None,
 ) -> int:
     """Install the tool with its locked dependencies and run it.
@@ -799,9 +814,18 @@ def run_tool(
     services = services or ToolServices()
     with tempfile.TemporaryDirectory(prefix="uvrev-wheel-") as directory:
         request = tool_request(
-            spec, extras, python, Path(directory), services.uv, services.download
+            spec,
+            extras,
+            python,
+            Path(directory),
+            UvTool(runner, timings),
+            timings,
+            services.download,
         )
-        venv = ensure_environment(request, refresh, settings, services) / ".venv"
+        venv = (
+            ensure_environment(request, refresh, settings, runner, timings, services)
+            / ".venv"
+        )
     executable = script_path(venv, command)
     if not executable.is_file():
         scripts = console_scripts(venv, request.name)
@@ -810,6 +834,6 @@ def run_tool(
             f"Available: {', '.join(scripts) or 'none'}"
         )
 
+    # the tool writes to stdout
     cmd = (str(executable), *args)
-    show_cmd(cmd)
-    return subprocess.run(cmd, check=False).returncode
+    return execute(cmd, runner, timings, stdout=None, check=False).returncode

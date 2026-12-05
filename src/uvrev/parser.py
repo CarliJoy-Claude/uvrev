@@ -47,7 +47,7 @@ def any_version(requirement: str) -> str:
         parsed = Requirement(requirement)
     except InvalidRequirement:
         return requirement
-    if parsed.specifier or parsed.url:
+    if parsed.specifier or parsed.url is not None:
         return requirement
     # the text is changed instead of str(parsed), to keep it as the user wrote it
     name, separator, marker = requirement.partition(";")
@@ -142,7 +142,7 @@ def parse_pyproject_deps(
         {}
     """
     if not toml_content.strip():
-        return {}
+        return dict[NormalizedName, SpecifierSet | None]()
 
     data = tomllib.loads(toml_content)
     requirements = (
@@ -188,14 +188,14 @@ def parse_uv_lock_packages(toml_content: str) -> Mapping[NormalizedName, Version
         '2.0.0'
         >>> str(pkgs['numpy'])
         '1.24.3'
-        >>> "ignore" not in pkgs
+        >>> "ignored" not in pkgs
         True
         >>> # Empty content
         >>> parse_uv_lock_packages('')
         {}
     """
     if not toml_content.strip():
-        return {}
+        return dict[NormalizedName, Version]()
 
     data = tomllib.loads(toml_content)
     return {
@@ -221,7 +221,7 @@ def parse_python_lock(content: str) -> Mapping[NormalizedName, Version]:
         {}
     """
     if not (version := content.strip()):
-        return {}
+        return dict[NormalizedName, Version]()
     return {constants.PYTHON_NAME: Version(version)}
 
 
@@ -230,7 +230,9 @@ def absolute_python_request(request: str, cwd: Path) -> str:
 
     uv runs in the folder of the environment (a dry run in a temporary copy),
     so a relative path of an interpreter would be searched there instead of
-    where the user is. Symlinks are kept, the path is pinned as given.
+    where the user is. Symlinks are kept: the path is not resolved here (the
+    interpreter a launcher starts is pinned instead, see
+    ``interpreter.pinnable_interpreter``).
 
     Args:
         request: Python request, see ``uv python pin``.
@@ -253,10 +255,22 @@ def absolute_python_request(request: str, cwd: Path) -> str:
         >>> [absolute_python_request(r, cwd) for r in ("3.14", ">=3.13,<3.15", "pypy@3.11")]
         ['3.14', '>=3.13,<3.15', 'pypy@3.11']
     """
-    separators = tuple(filter(None, (os.sep, os.altsep)))
-    if not request.startswith("~") and not any(sep in request for sep in separators):
+    if not is_python_path(request):
         return request
     return os.path.normpath(cwd / Path(request).expanduser())
+
+
+def is_python_path(request: str) -> bool:
+    """True if a Python request is a path: it contains a path separator or starts with ``~``.
+
+    Examples:
+        >>> [is_python_path(r) for r in ("/usr/bin/python3", "./python", "~/python")]
+        [True, True, True]
+        >>> [is_python_path(r) for r in ("3.14", ">=3.13,<3.15", "pypy@3.11")]
+        [False, False, False]
+    """
+    separators = tuple(filter(None, (os.sep, os.altsep)))
+    return request.startswith("~") or any(sep in request for sep in separators)
 
 
 def same_python_request(first: str | None, second: str | None) -> bool:
@@ -291,7 +305,7 @@ def parse_python_request(content: str) -> Mapping[NormalizedName, str]:
         {}
     """
     if not (request := content.strip()):
-        return {}
+        return dict[NormalizedName, str]()
     return {constants.PYTHON_NAME: request}
 
 
@@ -316,7 +330,7 @@ def parse_uv_environments(toml_content: str) -> Mapping[NormalizedName, None]:
         {}
     """
     if not toml_content.strip():
-        return {}
+        return dict[NormalizedName, None]()
     data = tomllib.loads(toml_content)
     environments = data.get("tool", {}).get("uv", {}).get("environments", ())
     if isinstance(environments, str):

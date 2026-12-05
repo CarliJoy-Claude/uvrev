@@ -7,6 +7,7 @@
 [![License](https://img.shields.io/pypi/l/uvrev)](https://gitlab.com/Kound/uvrev/-/blob/main/LICENSE)
 [![Typed](https://img.shields.io/badge/typing-typed-blue)](https://peps.python.org/pep-0561/)
 [![Checked with mypy](https://www.mypy-lang.org/static/mypy_badge.svg)](https://mypy-lang.org/)
+[![ty](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ty/main/assets/badge/v0.json)](https://github.com/astral-sh/ty)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
 [![prek](https://raw.githubusercontent.com/j178/prek/master/docs/assets/badge.svg)](https://github.com/j178/prek)
@@ -74,7 +75,7 @@ uvrev --help
 | `uvrev history`    | Show revision history with package changes |
 | `uvrev restore`    | Restore project to a specific revision |
 | `uvrev path`       | Show the path to the current project |
-| `uvrev run`        | Run uv commands in the project |
+| `uvrev run`        | Run uv commands in the project, exits with the exit code of the command |
 | `uvrev tool run`   | Run a tool like `uvx`, with the dependencies locked in its release |
 | `uvrev protect`    | Repair an unprotected venv and make it read-only |
 | `uvrev unprotect`  | Make the venv writable for a hotfix |
@@ -213,15 +214,51 @@ protect_mode = "a-w"
 unprotect_mode = "u+w"
 # Compile bytecode on install, a protected .venv can not cache it later
 compile_bytecode = true
-# Python versions (major.minor) the environments are resolved for,
-# by default the Python versions installed for uv (see Supported Environments)
-python_versions_supported = ["3.12", "3.14"]
+# Python versions (major.minor) the environments are resolved for as well,
+# besides the version of their interpreter: to prepare an upgrade of Python
+# (see Supported Environments)
+python_versions_extra = ["3.14"]
 # Run `uvrev verify --fix` after every change of an environment
 verify_after_change = false
 ```
 
 Each setting can be overridden by an environment variable, e.g. `UVREV_PROTECT=false`
-or `UVREV_PYTHON_VERSIONS_SUPPORTED=3.12:3.14` (`3.12,3.14` works as well).
+or `UVREV_PYTHON_VERSIONS_EXTRA=3.13:3.14` (`3.13,3.14` works as well).
+
+A removed setting that is still set is ignored with a warning that names its replacement:
+`python_versions_supported` was replaced by `python_versions_extra` in 0.8.
+
+### Folders
+
+uvrev stores its files in the user folders of the platform, determined by
+[platformdirs](https://platformdirs.readthedocs.io/) for the app name `uvrev`:
+
+| Folder | Contains | Default on Linux | Change it with |
+|---|---|---|---|
+| Data (`user_data_path`) | the environments | `~/.local/share/uvrev` | `UVREV_BASE` or `XDG_DATA_HOME` |
+| Config (`user_config_path`) | `config.toml` | `~/.config/uvrev` | `XDG_CONFIG_HOME` (or more files in `UVREV_SETTINGS`) |
+| Cache (`user_cache_path`) | the environments of `uvrev tool run` | `~/.cache/uvrev` | `UVREV_CACHE` or `XDG_CACHE_HOME` |
+
+On Linux, platformdirs follows the [XDG Base Directory Specification](https://specifications.freedesktop.org/basedir-spec/latest/):
+`uvrev` is appended to the XDG folder. To keep all files of uvrev below `/srv/uvrev`, for example:
+
+```bash
+export XDG_DATA_HOME=/srv/uvrev/data       # environments in /srv/uvrev/data/uvrev
+export XDG_CONFIG_HOME=/srv/uvrev/config   # settings in /srv/uvrev/config/uvrev/config.toml
+export XDG_CACHE_HOME=/srv/uvrev/cache     # tool cache in /srv/uvrev/cache/uvrev
+```
+
+The XDG variables change the folders of all programs using them. To move only the folders of uvrev,
+use `UVREV_BASE` and `UVREV_CACHE` instead; they are taken as given (no `uvrev` is appended):
+
+```bash
+export UVREV_BASE=/srv/uvrev/envs
+export UVREV_CACHE=/srv/uvrev/cache
+```
+
+On macOS and Windows, platformdirs uses the folders of the platform
+(e.g. `~/Library/Application Support/uvrev` on macOS); `UVREV_BASE` and `UVREV_CACHE` work there as well.
+`uvrev settings` shows the location of the settings file, `uvrev path` the one of an environment.
 
 ---
 
@@ -235,7 +272,7 @@ It is accepted by
 - `env create`, `protect`, `unprotect` and `verify`, see [Reports of other commands](#reports-of-other-commands).
 
 All reports start with the fields `schema_version`, `status`, `command`, `arguments` and `options`
-and end with `error_message`.
+and end with `error_message` and `timings`.
 
 ```bash
 uvrev add pandas numpy --json
@@ -271,7 +308,13 @@ uvrev add pandas numpy --json
   "environments": null,
   "repair": null,
   "verify": null,
-  "error_message": null
+  "error_message": null,
+  "timings": [
+    {"cmd": "$ uv add --raw 'pandas>=0' 'numpy>=0'", "seconds": 3.512},
+    {"cmd": "$ uv sync", "seconds": 0.412},
+    {"cmd": "$ git add -- .python-version pyproject.toml uv.lock", "seconds": 0.008},
+    {"cmd": "main()", "seconds": 4.087}
+  ]
 }
 ```
 
@@ -296,6 +339,7 @@ uvrev add pandas numpy --json
 | `repair` | `object \| null` | The repair of an environment that was unprotected with `uvrev unprotect`, done before the change: `mode` (`fast`: by the files changed since unprotecting, `full`: by the hash of every file), `packages` (the reinstalled packages), `removed_files` and `regenerated` (`true` if the files of the virtual environment itself were created again). `null` if the environment was not unprotected. See [Hotfixes](#hotfixes-unprotect-and-protect). |
 | `verify` | `object \| null` | The result of verifying the venv after the change (`--verify` or the setting `verify_after_change`): `problems`, `remaining_problems` and `fixed` like in the [report of `uvrev verify`](#reports-of-other-commands). `null` if it did not run. If problems remain, `status` is `"error"`, but the other fields still describe the change that was made. |
 | `error_message` | `string \| null` | The error, if `status` is `"error"`. |
+| `timings` | `array[object]` | The time each executed command (`cmd` starts with `$ `) and each longer step (e.g. `check_files()`, the check of the files of `--verify`) took, in the order they finished, in `seconds`. The last entry, `main()`, is the time of the whole uvrev command. On stderr every command and step is followed by `⮩ Executed in 3.5 seconds`, only `main()` is not shown. Reports of failures and of the other commands contain `timings` as well. |
 
 All package names are [normalized](https://packaging.python.org/en/latest/specifications/name-normalization/) and sorted.
 
@@ -367,7 +411,8 @@ If problems remain, `status` is `"error"`, `error_message` says how many, and th
   ],
   "remaining_problems": [],
   "fixed": true,
-  "error_message": null
+  "error_message": null,
+  "timings": [{"cmd": "check_files()", "seconds": 0.982}, {"cmd": "main()", "seconds": 1.104}]
 }
 ```
 
@@ -451,6 +496,9 @@ They first pin the request with `uv python pin`, then run their uv command (`uv 
 - A path can also be the folder of an installation that contains `bin/python` (e.g. another venv).
 - A relative path (`./bin/python`) refers to your working directory and is pinned as absolute path.
   A path is pinned as given (symlinks are kept), so the environment only works where that interpreter exists.
+- A path is pinned as the interpreter reports it (`sys.executable`): if it is a launcher that starts another
+  interpreter (e.g. the trampoline of [pixi](https://pixi.sh)), that interpreter is pinned.
+  Otherwise uv would create the venv again and reinstall all packages on every `uv sync`.
 - `requires-python` is not changed, uv refuses requests that don't match it. So going back to an older
   version works the same way. `uvrev restore` restores the pinned request as well.
 - The revision tells what happened, e.g. `Upgraded Python: 3.13.9 → 3.14.1 (pinned 3.14)` (or `Downgraded`),
@@ -465,8 +513,8 @@ Without it, uv chooses its default interpreter and pins its minor version.
 
 ### Supported Environments
 
-uvrev resolves the packages only for the current platform and the supported Python versions,
-by setting [`tool.uv.environments`](https://docs.astral.sh/uv/concepts/resolution/#limited-resolution-environments) in `pyproject.toml`:
+uvrev resolves the packages only for the current platform and the Python version of the environment
+(plus the versions of `python_versions_extra`), by setting [`tool.uv.environments`](https://docs.astral.sh/uv/concepts/resolution/#limited-resolution-environments) in `pyproject.toml`:
 
 ```toml
 [tool.uv]
@@ -482,9 +530,11 @@ environments = [
   (see the note in [Python Version](#python-version)).
 - All markers of an entry are combined with `and`: separate entries would allow every platform
   that matches only one of them.
-- The Python versions are taken from the setting `python_versions_supported`
-  (environment variable `UVREV_PYTHON_VERSIONS_SUPPORTED`, see [Settings](#settings)).
-  If it is not set, the Python versions installed for uv are used (`uv python list --only-installed`).
+- The Python version is the one of the interpreter the pinned request (`.python-version`) selects:
+  a version is taken as it is (e.g. `3.14` or `3.14.1`, also if it is not installed yet),
+  any other request (a range, an implementation, a path) is found with `uv python find --show-version`.
+- The versions of the setting `python_versions_extra` (environment variable
+  `UVREV_PYTHON_VERSIONS_EXTRA`, see [Settings](#settings)) are added. They need no installed interpreter.
 - Only versions matching `requires-python` are used, as uv rejects the others.
   If no version is left, `tool.uv.environments` is removed.
 
@@ -492,8 +542,14 @@ environments = [
 The change is part of the new revision (`Environments` in the changelog, `environments` in the JSON report).
 `sync` and `restore` don't change it, so a restored revision is resolved exactly as before.
 
-The pinned Python version must be one of the supported versions, otherwise uv fails.
-Install it (e.g. `uv python install 3.14`) or add it to the setting `python_versions_supported`.
+`add --python`, `upgrade --python` and `upgrade-python` pin the new request first, so the
+environment is resolved for the new version.
+
+To prepare an upgrade of Python, add the new version to `python_versions_extra`
+(e.g. `UVREV_PYTHON_VERSIONS_EXTRA=3.14`): the next `add`, `remove` or `upgrade` resolves the
+environments for it as well, and fails if a package can not be resolved for it. So the later
+`uvrev upgrade-python 3.14` finds packages that work with 3.14. Without the setting, the
+environment is again resolved for its own version only, with its next change.
 The lock file is only valid on the platform it was created on.
 
 ---
@@ -590,7 +646,7 @@ sdists, source directories and VCS URLs are not supported, as they would need a 
 To run a tool from its source tree with its locked dependencies, use `uv sync --locked` there.
 
 uv's normal configuration is used (indexes, credentials), except `UV_FROZEN`, `UV_LOCKED`, `UV_NO_SYNC` and `UV_PROJECT_ENVIRONMENT`, which are ignored.
-The environments are cached in `tools/` of the uvrev cache directory (`platformdirs.user_cache_dir("uvrev")`, can be changed with `UVREV_CACHE`).
+The environments are cached in `tools/` of the uvrev cache directory (`platformdirs.user_cache_dir("uvrev")`, can be changed with `UVREV_CACHE`, see [Folders](#folders)).
 
 ---
 

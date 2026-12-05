@@ -14,7 +14,7 @@ import sys
 import click
 
 from . import constants
-from .commands import uv
+from .commands import uv, uv_run
 from .environment import configure_git, create_env, list_projects, mark_created
 from .exceptions import SubprocessFailure
 from .interpreter import get_python_version, python_request
@@ -52,10 +52,14 @@ from .report import (
 from .reporting import (
     UvrevGroup,
     change_error_report,
+    command_project,
     echo_problems,
+    emit_report,
+    get_runner_or_default,
     get_services,
     get_settings,
     get_settings_or_defaults,
+    get_timings,
     not_fixed,
     report_header,
     report_outcome,
@@ -90,6 +94,8 @@ def env_create_report(
     project = UVRevProject(
         get_base_dir() / (ctx.params.get("name") or constants.DEFAULT_ENV),
         get_settings_or_defaults(ctx),
+        get_runner_or_default(ctx),
+        get_timings(ctx),
     )
     version = get_python_version(project)
     return EnvCreateReport(
@@ -151,19 +157,19 @@ def env_create(
     project = named_project(ctx, name)
     created = not project.created_successfully()
     if created:
-        create_env(get_base_dir(), project_name, project.settings, python, force)
+        create_env(project, python, force)
         success(f"Project '{project_name}' created at {project.project_path}")
     else:
         success(f"Project '{project_name}' already exists at {project.project_path}")
         pinned = python_request(project)
-        if python and not same_python_request(python, pinned):
+        if python is not None and not same_python_request(python, pinned):
             warning(
                 f"Project '{project_name}' has Python {pinned} pinned, "
                 f"--python {python} is ignored. "
                 f"Change it with 'uvrev upgrade-python {python}'."
             )
     if as_json:
-        click.echo(env_create_report(ctx, created).to_json())
+        emit_report(env_create_report(ctx, created))
 
 
 @env.command("fix")
@@ -300,8 +306,7 @@ def remove(
         return
     if outcome.change.created:
         success(
-            f"Removed {' '.join(packages)}.  "
-            f"Created revision {outcome.change.revision}."
+            f"Removed {' '.join(packages)}. Created revision {outcome.change.revision}."
         )
     else:
         success("Nothing to remove.")
@@ -433,7 +438,7 @@ def list_packages(project: UVRevProject) -> None:
     click.echo("Installed packages:")
     for pkg, version, in_pyproject_toml in all_packages:
         click.secho(
-            f"  • {pkg}=={version} {'[dep]' if in_pyproject_toml else ''}",
+            f"  • {pkg}=={version}{' [dep]' if in_pyproject_toml else ''}",
             bold=in_pyproject_toml,
         )
 
@@ -497,6 +502,8 @@ def run(project: UVRevProject, run_args: tuple[str, ...]) -> None:
         uvrev run python script.py
         uvrev run pytest
         uvrev run -- myapp --help
+
+    The exit code is the one of the command.
     """
     if read_marker(project.unprotected_marker_path) is None:
         try:
@@ -504,7 +511,8 @@ def run(project: UVRevProject, run_args: tuple[str, ...]) -> None:
         except SubprocessFailure:
             with writable_venv(project):
                 uv("sync", "--locked", project=project)
-    uv("run", "--no-sync", *run_args, project=project, keep_stdout=True)
+    # the exit code of the command is the exit code of uvrev
+    sys.exit(uv_run("--no-sync", *run_args, project=project))
 
 
 def protect_report(
@@ -515,7 +523,7 @@ def protect_report(
     repaired: RepairResult | None = None,
     error_message: str | None = None,
 ) -> ProtectReport:
-    project: UVRevProject = ctx.params["project"]
+    project = command_project(ctx)
     return ProtectReport(
         **report_header(ctx, error_message),
         changed=changed,
@@ -562,7 +570,7 @@ def protect(ctx: click.Context, project: UVRevProject, as_json: bool) -> None:
         report = protect_report(
             ctx, changed=repaired is not None, protected=True, repaired=repaired
         )
-        click.echo(report.to_json())
+        emit_report(report)
 
 
 @cli.command(error_report=protect_error_report)
@@ -599,7 +607,7 @@ def unprotect(ctx: click.Context, project: UVRevProject, as_json: bool) -> None:
     if others:
         warning(
             "There are other environments: "
-            f"{', '.join(sorted(others))}. Files of the same package are shared, "
+            f"{', '.join(others)}. Files of the same package are shared, "
             "so a file changed here is changed there as well and stays changed "
             "there. Run 'uvrev verify --fix' for them afterwards."
         )
@@ -609,7 +617,7 @@ def unprotect(ctx: click.Context, project: UVRevProject, as_json: bool) -> None:
         warning("The next change of the environment repairs it again.")
     if as_json:
         report = protect_report(ctx, changed, protected=False, state=marker.state)
-        click.echo(report.to_json())
+        emit_report(report)
 
 
 def verify_report(
@@ -658,8 +666,8 @@ def verify_cmd(
             "fix them with 'uvrev verify --fix'"
         )
     if as_json:
-        click.echo(verify_report(ctx, result, message).to_json())
-    if message:
+        emit_report(verify_report(ctx, result, message))
+    if message is not None:
         fatal_error(message)
     success("Environment is fine.")
 
@@ -670,7 +678,9 @@ def settings() -> None:
     click.echo(f"# {constants.config_file()} (and files in UVREV_SETTINGS)")
     click.echo("[uvrev]")
     for name, value in vars(get_settings(click.get_current_context())).items():
-        click.echo(f"{name} = {toml_value(value)}")
+        # removed settings are ignored (a warning names them, if they are set)
+        if name not in constants.REMOVED_SETTINGS:
+            click.echo(f"{name} = {toml_value(value)}")
 
 
 def toml_value(value: object) -> str:
@@ -730,6 +740,7 @@ def tool_run(
         uvrev tool run --from mytool==1.2 --extra fast mytool-cli -v
         uvrev tool run --from ./dist/mytool-1.2-py3-none-any.whl mytool
     """
+    services = get_services(click.get_current_context())
     exit_code = run_tool(
         command,
         args,
@@ -737,7 +748,9 @@ def tool_run(
         extras,
         python,
         refresh,
-        get_settings(click.get_current_context()),
-        get_services(click.get_current_context()).tool,
+        services.settings,
+        services.runner,
+        services.timings,
+        services.tool,
     )
     sys.exit(exit_code)

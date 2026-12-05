@@ -4,6 +4,69 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- The package contains the module `uvrev.testing_helpers`: helpers for the tests of uvrev,
+  which run with `--import-mode=importlib` now. It is no API, uvrev itself never imports it.
+
+## [0.8] (2026-12-05)
+
+### Added
+
+- README: the folders of uvrev and how to move them (`UVREV_BASE`, `UVREV_CACHE`, XDG variables).
+  See the [README](README.md#folders).
+- JSON reports: `timings` lists the time of every executed command, of longer steps
+  (e.g. `check_files()` of `verify`) and of the whole command (`main()`).
+  See the [README](README.md#json-output).
+- Setting `python_versions_extra` (`UVREV_PYTHON_VERSIONS_EXTRA`): more Python versions to resolve
+  the environments for, to prepare an upgrade of Python. The next `add`, `remove` or `upgrade`
+  resolves for them, so `uvrev upgrade-python` later finds packages that work with the new version.
+  They need no installed interpreter. See the [README](README.md#supported-environments).
+
+### Changed
+
+- `tool.uv.environments` only holds the Python version of the environment (the interpreter its
+  `.python-version` selects) and the versions of `python_versions_extra`, no longer every Python
+  installed for uv: the resolution is faster and no longer fails for a Python the environment does
+  not use. Existing environments get the new markers with their next change (`add`, `remove`,
+  `upgrade`, `upgrade-python`). `add --python`, `upgrade --python` and `upgrade-python` resolve
+  for the new version.
+
+- Every command uvrev runs is shown on stderr with the time it took (`⮩ Executed in 2.4 seconds`),
+  also the check of the Python version of a venv and the tool of `uvrev tool run`.
+  Longer steps of uvrev itself are shown and timed the same way (`⏵ check_files()`, `⏵ changed_since()`,
+  `⏵ download(URL)`).
+
+### Fixed
+
+- `uvrev verify` and the repair after `uvrev unprotect` took the files of packages installed to `lib64`
+  (e.g. `blosc`), a link to `lib`, for missing and their real files in `lib` for untracked.
+  `uvrev verify --fix` deleted these files. The paths in `RECORD` are resolved now.
+- `uvrev verify` and the repair after `uvrev unprotect` are much faster: the metadata of a package was parsed
+  again for every file in its `RECORD` (5.9 s → 1.0 s for an environment with numpy, pandas, scipy and matplotlib).
+- `--python PATH` (`env create`, `add`, `upgrade`, `upgrade-python`): if the path is a launcher that starts
+  another interpreter (e.g. the trampoline of pixi), the interpreter it starts (`sys.executable`) is pinned.
+  uv created the venv again and reinstalled all packages on every `uv sync`, as the venv did not use
+  the pinned interpreter. An environment that has a launcher pinned is fixed with `uvrev upgrade-python PATH`.
+- `uvrev run` exits with the exit code of the command it runs. A failing command was reported
+  as a failure of uvrev (`Error: Command ... returned non-zero exit status N`) with exit code 1.
+- `uvrev restore` and the reset after a failed command remove the files the restored revision does not have,
+  e.g. a `.python-version` pinned by the failed command in an environment of an older uvrev version.
+- `uvrev verify` reports a missing file also if its `RECORD` entry has no hash.
+- `uvrev verify --fix --json`: `fixed` is only true if a problem that was found is repaired.
+  New problems found after fixing counted as fixed.
+- JSON report of an unknown `--env`: `path` is where the environment would be, not a path relative
+  to the working directory. git is no longer run in the missing folder to find its revision.
+- `uvrev env list` shows the environments sorted by name, not in the order of the filesystem.
+- The output of `uvrev remove` has no double space, the lines of `uvrev list` no trailing space.
+
+### Removed
+
+- Setting `python_versions_supported` (`UVREV_PYTHON_VERSIONS_SUPPORTED`), replaced by
+  `python_versions_extra`. A value that is still set is ignored with a warning, it is no error.
+
 ## [0.7.2] (2026-12-03)
 
 ### Changed
@@ -281,6 +344,8 @@ First real release.
 - `uvrev history` shows the revisions and `uvrev restore` goes back to a previous one.
 - `uvrev path` shows the location of an environment.
 
+[Unreleased]: https://gitlab.com/Kound/uvrev/-/compare/0.8...main
+[0.8]: https://gitlab.com/Kound/uvrev/-/compare/0.7.2...0.8
 [0.7.2]: https://gitlab.com/Kound/uvrev/-/compare/0.7.1...0.7.2
 [0.7.1]: https://gitlab.com/Kound/uvrev/-/compare/0.7...0.7.1
 [0.7]: https://gitlab.com/Kound/uvrev/-/compare/0.6...0.7

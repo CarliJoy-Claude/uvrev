@@ -5,6 +5,8 @@ pyproject.toml like hatch-uv-lock does. They are served with UV_FIND_LINKS,
 their dependencies come from PyPI.
 """
 
+from __future__ import annotations
+
 import functools
 import hashlib
 import http.server
@@ -14,28 +16,31 @@ import shutil
 import subprocess
 import sys
 import threading
-from collections.abc import Generator, Mapping
-from pathlib import Path
 from textwrap import dedent
-from typing import Any
+from typing import TYPE_CHECKING, Any, Final
 
 import pytest
-from click.testing import CliRunner, Result
-from conftest import writable_paths
+from click.testing import CliRunner
 
 from uvrev import constants
 from uvrev.cli import cli
-from uvrev.commands import uv_tool
+from uvrev.commands import SubprocessRunner, TimingLog
 from uvrev.protection import unprotect_venv
 from uvrev.reporting import Services
 from uvrev.settings import Settings, load_settings
-from uvrev.tool import ToolServices
+from uvrev.testing_helpers import writable_paths
+
+if TYPE_CHECKING:
+    from collections.abc import Generator, Mapping
+    from pathlib import Path
+
+    from click.testing import Result
 
 pytestmark = pytest.mark.network
 
-MODULES = ("six", "idna", "iniconfig")
+MODULES: Final[tuple[str, ...]] = ("six", "idna", "iniconfig")
 
-SCRIPT = dedent(
+SCRIPT: Final[str] = dedent(
     f"""
     import importlib.util
     import json
@@ -54,7 +59,7 @@ SCRIPT = dedent(
     """
 )
 
-HOOK = dedent(
+HOOK: Final[str] = dedent(
     """
     from hatchling.metadata.plugin.interface import MetadataHookInterface
 
@@ -65,7 +70,7 @@ HOOK = dedent(
     """
 )
 
-EMBED = dedent(
+EMBED: Final[str] = dedent(
     """
     [tool.hatch.build.targets.wheel.extra-metadata]
     "uv.lock" = "uv.lock"
@@ -242,28 +247,27 @@ def tool_env(find_links: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
 
 
 class UvSpy(list[tuple[str, ...]]):
-    """Records the arguments of all uv calls of uvrev tool"""
+    """A runner that records the arguments of all uv calls and runs them"""
 
     def __call__(
         self,
-        *args: str,
-        env: Mapping[str, str],
-        stdin: str | None = None,
-        capture_stdout: bool = False,
-        capture_stderr: bool = False,
-    ) -> str:
-        self.append(args)
-        return uv_tool(
-            *args,
-            env=env,
-            stdin=stdin,
-            capture_stdout=capture_stdout,
-            capture_stderr=capture_stderr,
+        cmd: tuple[str, ...],
+        *,
+        cwd: Path | None,
+        env: Mapping[str, str] | None,
+        stdin: str | None,
+        stdout: int | None,
+        stderr: int | None,
+    ) -> subprocess.CompletedProcess[str]:
+        if cmd[0] == "uv":
+            self.append(cmd[1:])
+        return SubprocessRunner()(
+            cmd, cwd=cwd, env=env, stdin=stdin, stdout=stdout, stderr=stderr
         )
 
     def run(self, *args: str) -> Result:
         """uvrev tool run, recording the uv calls"""
-        services = Services(load_settings(), tool=ToolServices(uv=self))
+        services = Services(load_settings(), runner=self)
         return CliRunner().invoke(cli, args=("tool", "run", *args), obj=services)
 
 
@@ -332,7 +336,7 @@ class TestHappyPath:
         assert "'nope' is not a console script of uvrev-fx-app==1.0" in result.stderr
         assert "Available: fx-other, uvrev-fx-app" in result.stderr
 
-    def test_python(self, capfd: pytest.CaptureFixture[str], tool_env: Path) -> None:
+    def test_python(self, tool_env: Path) -> None:
         python = f"{sys.version_info.major}.{sys.version_info.minor}"
         result = run("--python", python, "uvrev-fx-app")
         assert result.exit_code == 0, result.output
@@ -378,8 +382,8 @@ class TestRefused:
         """Case 5: the lock was stale when the wheel was built"""
         result = run("uvrev-fx-stale")
         assert result.exit_code == 1
-        # uv's own message is shown
-        assert "`--locked` was provided" in result.stderr
+        # uv's own message is shown: uv wraps it depending on the environment
+        assert "`--locked` was provided" in " ".join(result.stderr.split())
         assert "the lock was outdated when the release was built" in result.stderr
         assert tool_dirs(tool_env, "uvrev-fx-stale") == ()
 
@@ -412,7 +416,7 @@ def test_cache_and_refresh(
     # the venv of the tool is protected like the venvs of the environments
     assert writable_paths(directory / ".venv") == ()
     # --refresh must also replace a venv someone made writable and changed
-    unprotect_venv(directory / ".venv", Settings())
+    unprotect_venv(directory / ".venv", Settings(), SubprocessRunner(), TimingLog())
     marker = directory / ".venv" / "marker"
     marker.touch()
 

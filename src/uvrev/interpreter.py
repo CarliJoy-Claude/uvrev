@@ -10,12 +10,12 @@ Pinning a request is a step of a change (``operations.py``).
 import subprocess
 from pathlib import Path
 
-from packaging.version import Version
+from packaging.version import InvalidVersion, Version
 
 from . import constants
-from .commands import uv
-from .exceptions import SubprocessFailure
-from .types import UVRevProject
+from .commands import execute, uv
+from .exceptions import CommandNotFoundError, SubprocessFailure
+from .types import Runner, Timings, UVRevProject
 
 
 def get_python_version(project: UVRevProject) -> Version | None:
@@ -31,21 +31,59 @@ def get_python_version(project: UVRevProject) -> Version | None:
         Version of the interpreter, None if the virtual environment does not exist.
     """
     python = project.interpreter
-    return interpreter_version(python) if python else None
+    return interpreter_version(python, project) if python else None
 
 
-def interpreter_version(python: Path) -> Version:
-    """Ask a Python interpreter for its exact version"""
-    try:
-        output = subprocess.run(
-            (str(python), "-c", constants.PRINT_PYTHON_VERSION),
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout
-    except subprocess.CalledProcessError as e:
-        raise SubprocessFailure(e) from e
+def interpreter_version(python: Path, project: UVRevProject) -> Version:
+    """Ask a Python interpreter for its exact version.
+
+    Args:
+        python: The interpreter.
+        project: Its runner and timings are used.
+
+    Raises:
+        SubprocessFailure: If the interpreter fails.
+    """
+    output = execute(
+        (str(python), "-c", constants.PRINT_PYTHON_VERSION),
+        project.runner,
+        project.timings,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    ).stdout
     return Version(output.strip())
+
+
+def pinnable_interpreter(python: Path, runner: Runner, timings: Timings) -> Path:
+    """The interpreter to pin for the path of an interpreter: its ``sys.executable``.
+
+    A launcher (e.g. the trampoline of pixi) starts another interpreter. If
+    the launcher is pinned, uv finds that the venv uses another interpreter and
+    creates it again, reinstalling all packages, on every ``uv sync``.
+    Symlinks are kept: Python reports the path it was started by.
+
+    Args:
+        python: Absolute path of an interpreter.
+        runner: Starts the interpreter.
+        timings: Records the time it took.
+
+    Returns:
+        The path the interpreter reports, unchanged if it is no file or fails
+        (uv reports a wrong request).
+    """
+    if not python.is_file():
+        return python
+    try:
+        output = execute(
+            (str(python), "-c", constants.PRINT_EXECUTABLE),
+            runner,
+            timings,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        ).stdout.strip()
+    except (SubprocessFailure, CommandNotFoundError, OSError):
+        return python
+    return Path(output) if output else python
 
 
 def update_python_lock(project: UVRevProject) -> None:
@@ -66,6 +104,45 @@ def python_request(project: UVRevProject) -> str | None:
     if not project.python_version_path.is_file():
         return None
     return project.python_version_path.read_text().strip() or None
+
+
+def pinned_minor_version(project: UVRevProject) -> str:
+    """The minor version (e.g. "3.14") of the interpreter the pinned request selects.
+
+    A request that is a version gives it directly, also if the interpreter
+    is not installed yet (uv installs it with the next sync). Any other
+    request (a range, an implementation, a path, or none pinned) is resolved
+    by uv in the folder of the environment, like the following uv commands.
+
+    Raises:
+        SubprocessFailure: If uv finds no interpreter for the request.
+    """
+    request = python_request(project)
+    if request is not None:
+        version = minor_version(request)
+        if version is not None:
+            return version
+    found = Version(
+        uv("python", "find", "--show-version", project=project, capture_output=True)
+    )
+    return f"{found.major}.{found.minor}"
+
+
+def minor_version(request: str) -> str | None:
+    """The minor version of a request that is a version, None for other requests
+
+    >>> minor_version("3.14"), minor_version("3.14.1"), minor_version("3.15.0a1")
+    ('3.14', '3.14', '3.15')
+    >>> minor_version("3"), minor_version(">=3.12"), minor_version("pypy@3.11")
+    (None, None, None)
+    """
+    try:
+        version = Version(request)
+    except InvalidVersion:
+        return None
+    if len(version.release) < 2:  # noqa: PLR2004 - major.minor
+        return None
+    return f"{version.major}.{version.minor}"
 
 
 def python_message(
@@ -125,4 +202,4 @@ def preview_python(project: UVRevProject, scratch: UVRevProject) -> str:
         python = uv("python", "find", project=scratch, capture_output=True).strip()
     except SubprocessFailure:
         return recorded
-    return f"{interpreter_version(Path(python))}\n"
+    return f"{interpreter_version(Path(python), scratch)}\n"

@@ -13,17 +13,16 @@ import base64
 import csv
 import hashlib
 import os
-import subprocess
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from importlib.metadata import Distribution, distributions
 from pathlib import Path
-from typing import Literal
+from typing import Literal, override
 
 from packaging.utils import NormalizedName, canonicalize_name
 
 from . import constants
-from .commands import show_cmd, uv
+from .commands import execute, step, uv
 from .exceptions import SubprocessFailure
 from .io import read_pyproject
 from .marker import remove_marker, touch, wait_for_clock
@@ -43,6 +42,7 @@ class Problem:
     path: Path
     package: NormalizedName | None = None
 
+    @override
     def __str__(self) -> str:
         """
         >>> print(Problem("modified", Path("a.py"), NormalizedName("pkg")))
@@ -50,7 +50,7 @@ class Problem:
         >>> print(Problem("untracked", Path("b.py")))
         b.py: not installed by any package
         """
-        package = f" ({self.package})" if self.package else ""
+        package = f" ({self.package})" if self.package is not None else ""
         return f"{self.path}{package}: {constants.PROBLEM_DESCRIPTIONS[self.kind]}"
 
 
@@ -83,13 +83,22 @@ def read_record(dist: Distribution) -> tuple[RecordEntry, ...]:
 
     Distribution.files is not used, as it omits files that do not exist
     (depending on the python version).
+
+    The folder of each path is resolved, so a file is known by the same path
+    as found in the venv (``venv_files``): e.g. ``../../../lib64/lib.so`` is
+    ``.venv/lib/lib.so``, as ``lib64`` is a link to ``lib``. The file itself
+    is not resolved, it can be a link installed by the package.
     """
+    folders: dict[str, Path] = {}
     entries = []
     for row in csv.reader((dist.read_text("RECORD") or "").splitlines()):
         name, hash_value, size = (*row, "", "")[:3]
         algorithm, _, digest = hash_value.partition("=")
         # normpath resolves entries like ../../../bin/script
-        path = Path(os.path.normpath(Path(str(dist.locate_file(name)))))
+        folder, filename = os.path.split(os.path.normpath(str(dist.locate_file(name))))
+        if folder not in folders:
+            folders[folder] = Path(os.path.realpath(folder))
+        path = folders[folder] / filename
         entries.append(
             RecordEntry(
                 path=path,
@@ -104,8 +113,9 @@ def read_record(dist: Distribution) -> tuple[RecordEntry, ...]:
 def is_venv_file(project: UVRevProject, path: Path) -> bool:
     """True for the files a venv consists of itself (see ``constants.VENV_ROOT_FILES``).
 
+    >>> from uvrev.commands import SubprocessRunner, TimingLog
     >>> from uvrev.settings import Settings
-    >>> project = UVRevProject(Path("/env"), Settings())
+    >>> project = UVRevProject(Path("/env"), Settings(), SubprocessRunner(), TimingLog())
     >>> is_venv_file(project, Path("/env/.venv/pyvenv.cfg"))
     True
     >>> is_venv_file(project, Path("/env/.venv/bin/python3.14"))
@@ -154,14 +164,16 @@ def venv_files(project: UVRevProject) -> Iterator[Path]:
 
 def installed_records(
     project: UVRevProject,
-) -> tuple[tuple[NormalizedName, RecordEntry], ...]:
+) -> Iterator[tuple[NormalizedName, RecordEntry]]:
     """The RECORD entries of all installed packages, each with its package"""
     site_packages = [str(path) for path in project.site_packages]
-    return tuple(
-        (canonicalize_name(dist.metadata["Name"]), entry)
-        for dist in distributions(path=site_packages)
-        for entry in read_record(dist)
-    )
+    for dist in distributions(path=site_packages):
+        # Read the name once per package, not for every entry of its RECORD:
+        # Distribution.metadata parses the whole METADATA file on every access,
+        # which made verify about 6 times slower (5.9 s instead of 1.0 s).
+        package = canonicalize_name(dist.metadata["Name"])
+        for entry in read_record(dist):
+            yield package, entry
 
 
 def tracked_files(project: UVRevProject) -> Mapping[Path, NormalizedName]:
@@ -183,18 +195,19 @@ def is_untracked(
     return source is None or not source.exists()
 
 
-def _check_records(project: UVRevProject) -> Iterator[Problem]:
-    """Compare the files of all installed packages with their RECORD"""
-    records = installed_records(project)
+def check_files(project: UVRevProject) -> Iterator[Problem]:
+    """Compare the files of the venv with the RECORD of the installed packages"""
+    # used twice: for the files of the packages and to find untracked files
+    records = tuple(installed_records(project))
     for package, entry in records:
         path = entry.path
-        if entry.algorithm is None or entry.hash is None:
-            # e.g. RECORD itself, nothing to compare
-            continue
         try:
             st = path.lstat()
         except FileNotFoundError:
             yield Problem("missing", path, package)
+            continue
+        if entry.algorithm is None or entry.hash is None:
+            # e.g. RECORD itself: it exists, there is nothing to compare
             continue
         if (entry.size is not None and st.st_size != entry.size) or (
             file_hash(path, entry.algorithm) != entry.hash
@@ -233,7 +246,8 @@ type Verifier = Callable[[UVRevProject, bool], VerifyResult]
 
 def find_problems(project: UVRevProject) -> tuple[Problem, ...]:
     """Find all deviations of the venv from the installed packages and uv.lock"""
-    problems = list(_check_records(project))
+    with step(project.timings, "check_files()"):
+        problems = list(check_files(project))
     if not _is_synced(project):
         problems.append(Problem("not_synced", project.lock_path))
     return tuple(problems)
@@ -258,10 +272,9 @@ def sync_bytecode(project: UVRevProject) -> tuple[Path, ...]:
     python = project.interpreter
     if project.settings.compile_bytecode and python is not None:
         cmd = (str(python), "-m", "compileall", "-q", *map(str, project.site_packages))
-        show_cmd(cmd)
         # files that can not be compiled (e.g. templates, code for another
         # Python version) are reported by compileall, but are no failure
-        subprocess.run(cmd, stdout=constants.STDERR_FD, check=False)
+        execute(cmd, project.runner, project.timings, check=False)
     return tuple(removed)
 
 
@@ -358,7 +371,8 @@ def fix_problems(
             {
                 problem.package
                 for problem in problems
-                if problem.kind in constants.REINSTALL_PROBLEMS and problem.package
+                if problem.kind in constants.REINSTALL_PROBLEMS
+                and problem.package is not None
             }
         )
     )
@@ -412,4 +426,5 @@ def verify(
     remaining = find(project)
     if not remaining:
         remove_marker(project.unprotected_marker_path)
-    return VerifyResult(problems, remaining, fixed=remaining != problems)
+    # other problems can be left than were found (e.g. one hidden by another)
+    return VerifyResult(problems, remaining, fixed=bool(set(problems) - set(remaining)))

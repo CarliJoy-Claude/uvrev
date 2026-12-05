@@ -23,49 +23,39 @@ from packaging.version import Version
 from . import constants
 from .commands import git, uv
 from .exceptions import EnvironmentExistsError
-from .interpreter import update_python_lock
+from .interpreter import pinned_minor_version, update_python_lock
 from .io import exclude_from_git, read_pyproject, write_pyproject
 from .parser import (
     parse_uv_environments,
 )
 from .protection import unprotect, writable_venv
-from .settings import Settings
 from .types import UVRevProject
 
 
 def create_env(
-    base_dir: Path,
-    name: str,
-    settings: Settings,
-    python: str | None = None,
-    force: bool = False,
-) -> UVRevProject:
+    project: UVRevProject, python: str | None = None, force: bool = False
+) -> None:
     """Create a new UV project with revision tracking.
 
     Creating an environment that was created successfully before does nothing,
     the Python version is not checked in this case.
 
     Args:
-        base_dir: Base directory to create project in.
-        name: Name of the project.
-        settings: Settings of uvrev.
+        project: The environment to create, its folder name is its name.
         python: Python request (a version, range, implementation or the path
             of an interpreter), None to let uv choose its default.
             uv pins it in ``.python-version``.
         force: Delete the folder of the environment first, if it was not
             created successfully (no ``.uvrev_created_successfully``).
 
-    Returns:
-        Created UVRevProject instance.
-
     Raises:
         EnvironmentExistsError: If the folder exists but the environment was not
             created successfully and ``force`` is not given.
     """
-    target = base_dir.joinpath(name)
-    project = UVRevProject(target, settings)
+    target = project.project_path
+    name = target.name
     if project.created_successfully():
-        return project
+        return
     if target.exists():
         if not force:
             raise EnvironmentExistsError(
@@ -82,7 +72,7 @@ def create_env(
     # Create project using uv
     uv(
         "init",
-        *(("--python", python) if python else ()),
+        *(("--python", python) if python is not None else ()),
         "--no-package",
         "--no-readme",
         "--no-description",
@@ -94,7 +84,7 @@ def create_env(
     )
     use_default_branch(project)
     target.joinpath("main.py").unlink(missing_ok=True)
-    if python:
+    if python is not None:
         # uv init only pins the minor version of the interpreter it found:
         # pin the request itself (e.g. a range or the path of an interpreter),
         # like the commands that change the Python later
@@ -123,7 +113,6 @@ def create_env(
     )
 
     mark_created(project)
-    return project
 
 
 def use_default_branch(project: UVRevProject) -> None:
@@ -201,14 +190,15 @@ def mark_created(project: UVRevProject) -> None:
     project.created_marker_path.write_text(f"{package_version('uvrev')}\n")
 
 
-def supported_python_versions(
+def resolved_python_versions(
     project: UVRevProject, requires_python: str
 ) -> tuple[str, ...]:
     """Python versions (major.minor) the environment is resolved for.
 
-    Taken from the setting ``python_versions_supported`` (by default the Python
-    versions installed for uv). Only versions matching ``requires-python`` are
-    used, as uv rejects environments that don't.
+    The version of the interpreter the pinned request selects, and the versions
+    of the setting ``python_versions_extra`` (to prepare an upgrade of Python).
+    Only versions matching ``requires-python`` are used, as uv rejects
+    environments that don't.
 
     Args:
         project: Project with the settings.
@@ -218,7 +208,8 @@ def supported_python_versions(
         Sorted versions.
     """
     spec = SpecifierSet(requires_python)
-    versions = {Version(v) for v in project.settings.python_versions_supported}
+    wanted = {pinned_minor_version(project), *project.settings.python_versions_extra}
+    versions = {Version(v) for v in wanted}
     return tuple(str(v) for v in sorted(versions) if v in spec)
 
 
@@ -261,12 +252,13 @@ def environment_markers(
 def update_environments(project: UVRevProject) -> None:
     """Update ``tool.uv.environments`` in pyproject.toml, if needed.
 
-    Called before uv resolves, otherwise the resolution might fail.
-    If no Python version is supported, the setting is removed.
+    Called before uv resolves (and after the Python request is pinned),
+    otherwise the resolution might fail. If no Python version is left, the
+    setting is removed.
     """
     data = read_pyproject(project)
     requires_python = str(data.get("project", {}).get("requires-python", ""))
-    wanted = environment_markers(supported_python_versions(project, requires_python))
+    wanted = environment_markers(resolved_python_versions(project, requires_python))
     current = tuple(parse_uv_environments(tomlkit.dumps(data)))
     if current == wanted:
         return
@@ -287,12 +279,15 @@ def list_projects(base_dir: Path) -> tuple[str, ...]:
         base_dir: Base directory containing projects.
 
     Returns:
-        List of project names.
+        The project names, sorted (the order of the folders depends on the
+        filesystem).
     """
     if not base_dir.exists():
         return ()
     return tuple(
-        p.name
-        for p in base_dir.iterdir()
-        if p.is_dir() and (p / constants.PYPROJECT_FILE).exists()
+        sorted(
+            p.name
+            for p in base_dir.iterdir()
+            if p.is_dir() and (p / constants.PYPROJECT_FILE).exists()
+        )
     )

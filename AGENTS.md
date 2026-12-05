@@ -22,7 +22,11 @@ project folder. Environments are uv projects with `[tool.uv] package = false`.
 - Before changing anything, run `prek run --all-files` to make sure the
   current state is green.
 - Validate before every commit with `prek run --all-files`
-  (ruff format, ruff check, mypy strict, doctests, tests, 100% coverage).
+  (ruff format, ruff check, mypy and ty strict, doctests, tests, 100% coverage).
+  The hooks are in `prek.toml`: hooks with the same `priority` run at the same
+  time (first the hooks that change files, then all checks and tests, then
+  the coverage report). The tests run in parallel with pytest-xdist
+  (`--numprocesses=auto`), coverage measures the workers (`patch = ["subprocess"]`).
 - Run it like CI as well: uv version from `.gitlab-ci.yml`, `UV_LOCKED=true`,
   on the lowest and highest Python of the matrix (e.g. `UV_PYTHON=3.12` and `3.15`),
   and once as a normal user with a system Python (`UV_PYTHON_PREFERENCE=system`,
@@ -41,7 +45,21 @@ project folder. Environments are uv projects with `[tool.uv] package = false`.
 
 ## Code style
 
-- mypy runs in strict mode: everything is typed, no untyped decorators.
+- Two type checkers, both strict: mypy with more error codes (`[tool.mypy]`
+  in `pyproject.toml`, e.g. `explicit-override`: mark overrides with
+  `@typing.override`) and ty with every rule as error (`[tool.ty.rules]`).
+  Everything is typed, no untyped decorators.
+  - Tell `None` and `""` apart: `is not None`, not a truth test, for a
+    `str | None`. An empty environment variable counts as unset:
+    `os.getenv(name, "")`.
+  - Values from click (`ctx.params`, `ctx.meta`) are `Any`: check them with
+    `isinstance` (`command_project()`, `as_option()` in `reporting.py`),
+    don't just annotate them.
+  - `typing.TypeIs` needs Python 3.13: use `TypeGuard`.
+  - ty infers `return {}` as `dict[K, Unknown]` for a `Mapping` return type:
+    write `dict[K, V]()` (https://github.com/astral-sh/ruff/pull/30592).
+  - mypy does not see `@override` on a property with a setter
+    (https://github.com/python/mypy/issues/15900): `# type: ignore[explicit-override]`.
 - Many ruff rules are enabled, the security related ones included. Do not
   silence a rule globally; use a targeted `# noqa: <rule>` with a reason
   (it must be on the line ruff reports).
@@ -75,6 +93,10 @@ project folder. Environments are uv projects with `[tool.uv] package = false`.
 - All constants live in `constants.py`, also if only one module uses them.
   A value that depends on the environment at the time of the call is a
   function there (`config_file()`: the tests change `XDG_CONFIG_HOME`).
+- Every constant, also in the tests, is annotated with `Final` and its type,
+  e.g. `MAIN_TIMING: Final[str] = "main()"`, and its value is immutable
+  (tuple, `MappingProxyType`). ruff has no rule for this:
+  `tests/test_constants.py` checks every module-level UPPER_CASE name.
 - `constants.py` and `exceptions.py` import nothing of uvrev and must stay
   that way (`tests/test_layers.py`). An exception gets what it needs as an
   argument, or imports late within a method (`terminal` in `UvrevError.show`).
@@ -92,7 +114,8 @@ project folder. Environments are uv projects with `[tool.uv] package = false`.
   `settings`, `terminal`, `commands`, then the domain (`parser`, `differ`,
   `io`, `marker`, `protection`, `verify`, `repair`, `interpreter`, `revisions`,
   `environment`, `operations`, `tool`), then `report`, `reporting`,
-  `options` and `cli`.
+  `options` and `cli`. `testing_helpers` is on top: only the tests import it
+  (`tests/test_layers.py`).
 
 ## Testing
 
@@ -119,6 +142,11 @@ project folder. Environments are uv projects with `[tool.uv] package = false`.
 - Tests use `UV_LINK_MODE=copy` (`tests/conftest.py`), so they never change
   the real uv cache. A test that needs uv's default hardlinks must use a
   private cache (`UV_CACHE_DIR` in `tmp_path`).
+- With pytest-xdist, every worker has its own uv cache (`uv_folders` in
+  `tests/conftest.py`): a repair removes the package it reinstalls from the
+  cache (`uv cache clean --force`), which broke the installs of the same
+  package in other workers. Without xdist, the tests use the cache of the user.
+  Tests must not share any other state across workers either (only `tmp_path`).
 - The tests run under `uv run`, which holds a shared lock on the uv cache:
   a uv command that needs an exclusive lock (e.g. `uv cache clean` without
   `--force`) waits forever. Run long test commands with a timeout.
@@ -131,7 +159,19 @@ project folder. Environments are uv projects with `[tool.uv] package = false`.
   private `UV_CACHE_DIR`.
 - To test a missing command, restrict `PATH` to a folder with symlinks to the
   others (`only_commands` in `tests/test_errors.py`).
-- There is no `tests/__init__.py`: import helpers with `from conftest import ...`.
+- pytest runs with `--import-mode=importlib` (`addopts` in `pyproject.toml`):
+  the folder of the tests is not on `sys.path`, so test modules can not import
+  each other at runtime
+  (https://docs.pytest.org/en/stable/explanation/pythonpath.html).
+  - Prefer fixtures (`conftest.py`) over imported helpers.
+  - Plain helpers, types and constants that several test modules share are in
+    `src/uvrev/testing_helpers.py`. A helper used by one test module stays in it.
+  - A test module imports from the tests only types, with relative imports
+    (`from .conftest import ...`, `tests/__init__.py` makes it a package).
+  - Every import used only in annotations goes behind `if TYPE_CHECKING:`,
+    with `from __future__ import annotations`. ruff checks this for the
+    tests (`TC` rules, strict, in `tests/ruff.toml`), `tests/test_layers.py`
+    that no test module imports the tests at runtime.
 
 ## Domain knowledge
 
@@ -193,7 +233,11 @@ project folder. Environments are uv projects with `[tool.uv] package = false`.
   - typed-settings cannot convert PEP 695 `type` aliases (use `TypeAlias`).
   - It splits environment variables for tuples at `:`, not at `,`.
   - A `default_factory` runs for every instance without a value: cache it,
-    if it is expensive (e.g. `installed_python_versions()`).
+    if it is expensive.
+  - Unknown settings are an error (`InvalidOptionsError`): a removed setting
+    stays a field of type `RemovedSetting` (any value is ignored with a
+    warning, the hint is in `constants.REMOVED_SETTINGS`).
+  - A dataclass as type of a field is a nested table, not a value.
   - Validate in `__post_init__`; the error ends up in `InvalidSettingsError`.
 - `importlib.metadata.Distribution.files` omits files that no longer exist:
   parse `RECORD` directly. Bytecode in `__pycache__` and the venv's own
@@ -210,7 +254,12 @@ project folder. Environments are uv projects with `[tool.uv] package = false`.
   accepts: version, range, implementation, path), never parse it as a version.
   Compare interpreters with `get_python_version()`. `add --python`,
   `upgrade --python` and `upgrade-python` share the pin step in `run_steps()`
-  (pin first, then the command's uv call). `env create` pins the request too.
+  (pin first, then `tool.uv.environments`, then the command's uv call).
+  `env create` pins the request too.
+- `tool.uv.environments` holds the minor version of the pinned interpreter
+  (`pinned_minor_version()`: a version request directly, else
+  `uv python find --show-version`, which never downloads) and the setting
+  `python_versions_extra`, to prepare an upgrade of Python.
 - uv runs in the folder of the environment (a dry run in a temporary copy), not
   in the working directory of the user: paths given by the user must be made
   absolute first (`absolute_python_request()`, a click callback in `options.py`).

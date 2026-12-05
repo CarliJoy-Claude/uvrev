@@ -19,6 +19,7 @@ import click
 from packaging.utils import NormalizedName
 
 from . import constants
+from .commands import step
 from .io import exclude_from_git
 from .marker import (
     Marker,
@@ -174,9 +175,9 @@ def repair(project: UVRevProject) -> RepairResult | None:
         return None
     click.echo(f"Repairing the unprotected environment ({marker.state})", err=True)
     if marker.state == "post-chmod":
-        result = RepairResult(
-            "fast", *fix_problems(project, changed_since(project, marker.stamp))
-        )
+        with step(project.timings, "changed_since()"):
+            changed = changed_since(project, marker.stamp)
+        result = RepairResult("fast", *fix_problems(project, changed))
     else:
         result = RepairResult(
             "full", *fix_problems(project, find_problems(project), regenerate=True)

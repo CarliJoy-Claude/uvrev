@@ -10,14 +10,15 @@ The commands themselves are in ``cli.py``, the schema of the reports in
 ``report.py``.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, NoReturn, Protocol
+from typing import Any, NoReturn, Protocol, override
 
 import click
 from typed_settings.exceptions import TsError
 
 from . import constants
+from .commands import SubprocessRunner, TimingLog
 from .operations import (
     Outcome,
 )
@@ -28,9 +29,16 @@ from .report import (
 )
 from .revisions import changelog_of, get_last_revision_number
 from .settings import Settings, load_settings
-from .terminal import fatal_error, success
+from .terminal import fatal_error, success, warning
 from .tool import ToolServices
-from .types import Revision, UVRevProject
+from .types import (
+    ElapsedSeconds,
+    Revision,
+    Runner,
+    TimedName,
+    Timings,
+    UVRevProject,
+)
 from .verify import Problem, Verifier, verify
 
 
@@ -42,9 +50,13 @@ class Services:
     """
 
     settings: Settings
+    # starts the commands
+    runner: Runner = field(default_factory=SubprocessRunner)
+    # the times of the commands and steps of the call
+    timings: Timings = field(default_factory=TimingLog)
     # verify(project, fix) of the venv
     verify: Verifier = verify
-    # services of uvrev tool run
+    # services of uvrev tool run (besides runner and timings)
     tool: ToolServices = field(default_factory=ToolServices)
 
 
@@ -57,10 +69,40 @@ def get_services(ctx: click.Context | None) -> Services:
     root = ctx.find_root() if ctx else None
     if root is not None and isinstance(root.obj, Services):
         return root.obj
-    services = Services(load_valid_settings())
+    services = Services(load_valid_settings(), timings=get_timings(ctx))
     if root is not None:
         root.obj = services
     return services
+
+
+def get_timings(ctx: click.Context | None) -> Timings:
+    """The timings of the cli call, also before its Services exist.
+
+    So the times before a failure to load the settings are reported as well.
+    Without a context (no cli call) a new log is returned.
+    """
+    root = ctx.find_root() if ctx else None
+    if root is None:
+        return TimingLog()
+    if isinstance(root.obj, Services):
+        return root.obj.timings
+    timings = root.meta.get(constants.TIMINGS_META)
+    if not isinstance(timings, TimingLog):
+        timings = root.meta[constants.TIMINGS_META] = TimingLog()
+    return timings
+
+
+def get_runner_or_default(ctx: click.Context | None) -> Runner:
+    """The runner of the cli call, also before its Services exist.
+
+    Like ``get_settings_or_defaults``: used for the report of a failure, which
+    can be that the Services could not be created, and while the options are
+    parsed (e.g. to ask the interpreter of ``--python``).
+    """
+    root = ctx.find_root() if ctx else None
+    if root is not None and isinstance(root.obj, Services):
+        return root.obj.runner
+    return SubprocessRunner()
 
 
 def get_settings(ctx: click.Context | None) -> Settings:
@@ -81,22 +123,48 @@ def get_settings_or_defaults(ctx: click.Context | None) -> Settings:
 
 
 def load_valid_settings() -> Settings:
-    """Load the settings.
+    """Load the settings, warn about removed settings that are still set.
 
     Raises:
         click.ClickException: With a readable message, if they are invalid.
     """
     try:
-        return load_settings()
+        settings = load_settings()
     except TsError as e:
         details = "".join(f"\n  {sub}" for sub in getattr(e, "exceptions", ()))
         raise click.ClickException(f"Invalid settings: {e}{details}") from None
+    for name in settings.removed():
+        warning(removed_setting_message(name))
+    return settings
+
+
+def removed_setting_message(name: str) -> str:
+    """The warning about a removed setting that is still set
+
+    >>> print(removed_setting_message("python_versions_supported"))  # doctest: +ELLIPSIS
+    The setting python_versions_supported (UVREV_PYTHON_VERSIONS_SUPPORTED) was removed and is ignored: an environment ...
+    """
+    variable = f"{constants.APPNAME.upper()}_{name.upper()}"
+    return (
+        f"The setting {name} ({variable}) was removed and is ignored: "
+        f"{constants.REMOVED_SETTINGS[name]}. Remove it from the settings."
+    )
 
 
 class JsonReport(Protocol):
     """A report printed with --json"""
 
-    def to_json(self) -> str: ...
+    def to_json(
+        self, timings: Sequence[tuple[TimedName, ElapsedSeconds]] = ()
+    ) -> str: ...
+
+
+def emit_report(report: JsonReport) -> None:
+    """Print the report when the command ended, see ``ReportingCommand``.
+
+    So it contains the time of the whole command (``main()``).
+    """
+    click.get_current_context().meta[constants.PENDING_REPORT] = report
 
 
 # builds the report of a failed command from its context and the error message
@@ -126,7 +194,23 @@ class ReportingCommand(click.Command):
         self.error_report = error_report
         self.report_options = report_options
 
+    @override
     def invoke(self, ctx: click.Context) -> Any:
+        """Run the command, its report is printed when it ended (also by exit).
+
+        The report contains the times of the commands and steps, and of the
+        whole command (``main()``), which is only shown there.
+        """
+        timings = get_timings(ctx)
+        try:
+            with timings.timed(constants.MAIN_TIMING, show=False):
+                return self.invoke_reporting(ctx)
+        finally:
+            if report := ctx.meta.pop(constants.PENDING_REPORT, None):
+                click.echo(report.to_json(timings.entries()))
+
+    def invoke_reporting(self, ctx: click.Context) -> Any:
+        """Run the command, a failure is reported"""
         try:
             return self.invoke_command(ctx)
         except click.ClickException as e:
@@ -146,14 +230,14 @@ class ReportingCommand(click.Command):
         return super().invoke(ctx)
 
     def echo_error_report(self, ctx: click.Context, message: str) -> bool:
-        """Print the report of a failure, if --json was given.
+        """Print the report of a failure (when the command ended), if --json was given.
 
         Returns:
-            True if the report was printed.
+            True if the report is printed.
         """
         if not ctx.params.get("as_json") or self.error_report is None:
             return False
-        click.echo(self.error_report(ctx, message).to_json())
+        emit_report(self.error_report(ctx, message))
         return True
 
     def fail(self, ctx: click.Context, e: click.ClickException) -> NoReturn:
@@ -167,15 +251,16 @@ class ReportingCommand(click.Command):
 class UvrevGroup(click.Group):
     """Group whose commands and subgroups report every failure"""
 
-    command_class = ReportingCommand
-    group_class = type
+    # the types of click.Group: a subclass may set them again
+    command_class: type[click.Command] | None = ReportingCommand
+    group_class: type[click.Group] | type[type] | None = type
 
 
 def report_arguments(ctx: click.Context) -> tuple[str, ...]:
     """The arguments (not options) given to the command, for the report"""
     values: list[str] = []
     for param in ctx.command.params:
-        if not isinstance(param, click.Argument) or param.name is None:
+        if not isinstance(param, click.Argument):
             continue
         value = ctx.params.get(param.name)
         if isinstance(value, tuple):
@@ -188,14 +273,43 @@ def report_arguments(ctx: click.Context) -> tuple[str, ...]:
 def report_options(ctx: click.Context) -> Mapping[str, Option]:
     """The options of the command shown in the report"""
     names = getattr(ctx.command, "report_options", ())
-    return {name: ctx.params.get(name) for name in names}
+    return {name: as_option(ctx.params.get(name)) for name in names}
+
+
+def as_option(value: object) -> Option:
+    """The value of an option for the report, checked (click gives Any)
+
+    >>> as_option("3.14"), as_option(True), as_option(None)
+    ('3.14', True, None)
+    >>> as_option(3)
+    Traceback (most recent call last):
+    ...
+    TypeError: no value of an option for the report: 3
+    """
+    if isinstance(value, bool | str) or value is None:
+        return value
+    raise TypeError(f"no value of an option for the report: {value!r}")
+
+
+def command_project(ctx: click.Context) -> UVRevProject:
+    """The environment of the command: its parameter ``project`` (click gives Any)
+
+    >>> command_project(click.Context(click.Command("add"), obj=None))
+    Traceback (most recent call last):
+    ...
+    TypeError: the command add has no project: None
+    """
+    project = ctx.params.get("project")
+    if not isinstance(project, UVRevProject):
+        raise TypeError(f"the command {ctx.command.name} has no project: {project!r}")
+    return project
 
 
 def report_command(ctx: click.Context) -> str:
     """Name of the command in the report, e.g. ``add`` or ``env create``"""
     names: list[str] = []
-    current: click.Context | None = ctx
-    while current is not None and current.parent is not None:
+    current = ctx
+    while current.parent is not None:
         names.append(current.info_name or "")
         current = current.parent
     return " ".join(reversed(names))
@@ -205,7 +319,7 @@ def report_header(ctx: click.Context, error_message: str | None) -> Header:
     """The common fields of a report, as arguments for a CommandReport"""
     return Header(
         schema_version=constants.SCHEMA_VERSION,
-        status="error" if error_message else "success",
+        status="error" if error_message is not None else "success",
         command=report_command(ctx),
         arguments=report_arguments(ctx),
         options=report_options(ctx),
@@ -219,12 +333,15 @@ def not_fixed(problems: tuple[Problem, ...]) -> str:
 
 def change_error_report(ctx: click.Context, message: str) -> Report:
     """Report of a failed command that changes an environment"""
-    project: UVRevProject = ctx.params["project"]
-    try:
-        revision: Revision | None = get_last_revision_number(project)
-    except (click.ClickException, OSError):
-        # broken or missing environment
-        revision = None
+    project = command_project(ctx)
+    revision: Revision | None = None
+    # an unknown --env: no git command for a folder that does not exist
+    if project.project_path.is_dir():
+        try:
+            revision = get_last_revision_number(project)
+        except (click.ClickException, OSError):
+            # broken environment
+            revision = None
     return Report.from_error(
         report_command(ctx),
         report_arguments(ctx),
@@ -287,6 +404,6 @@ def report_outcome(outcome: Outcome, as_json: bool, dry_run: bool = False) -> No
             message,
             outcome.repaired,
         )
-        click.echo(report.to_json())
-    if message:
+        emit_report(report)
+    if message is not None:
         fatal_error(message)

@@ -1,16 +1,23 @@
-from collections.abc import Mapping
+"""Reading the dependencies of pyproject.toml and the versions of uv.lock"""
+
+from __future__ import annotations
+
 from textwrap import dedent
+from typing import TYPE_CHECKING
 
 import pytest
-from packaging.utils import NormalizedName, canonicalize_name
 
 from uvrev.parser import parse_pyproject_deps, parse_uv_lock_packages
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from packaging.utils import NormalizedName
 
 
 class TestParsePyprojectDeps:
     """Tests for parse_pyproject_deps function."""
 
-    # Valid dependency specifications
     @pytest.mark.parametrize(
         ("content", "expected_deps"),
         [
@@ -54,14 +61,10 @@ class TestParsePyprojectDeps:
         """Parse valid dependency specifications."""
         deps = parse_pyproject_deps(content)
 
-        for pkg, spec in expected_deps.items():
-            assert pkg in deps
-            if spec is None:
-                assert deps[pkg] is None
-            else:
-                assert str(deps[pkg]) == spec
+        assert {
+            name: spec and str(spec) for name, spec in deps.items()
+        } == expected_deps
 
-    # Empty or missing dependencies
     @pytest.mark.parametrize(
         ("content", "expected"),
         [
@@ -77,7 +80,6 @@ class TestParsePyprojectDeps:
         """Handle missing or empty dependencies."""
         assert parse_pyproject_deps(content) == expected
 
-    # Package names are canonicalized
     def test_name_canonicalization(self) -> None:
         """Package names are canonicalized."""
         content = dedent("""
@@ -85,16 +87,12 @@ class TestParsePyprojectDeps:
             dependencies = ["Scikit-Learn>=1.0", "NumPy>=1.20"]
         """)
 
-        deps = parse_pyproject_deps(content)
-
-        assert "scikit-learn" in deps
-        assert "numpy" in deps
+        assert set(parse_pyproject_deps(content)) == {"scikit-learn", "numpy"}
 
 
 class TestParseUvLockPackages:
     """Tests for parse_uv_lock_packages function."""
 
-    # Valid package entries
     @pytest.mark.parametrize(
         ("content", "expected_pkgs"),
         [
@@ -130,11 +128,8 @@ class TestParseUvLockPackages:
         """Parse valid package entries."""
         pkgs = parse_uv_lock_packages(content)
 
-        for name, version in expected_pkgs.items():
-            assert name in pkgs
-            assert str(pkgs[name]) == version
+        assert {name: str(version) for name, version in pkgs.items()} == expected_pkgs
 
-    # Empty or missing packages
     @pytest.mark.parametrize(
         ("content", "expected"),
         [
@@ -149,7 +144,6 @@ class TestParseUvLockPackages:
         """Handle missing or empty packages."""
         assert parse_uv_lock_packages(content) == expected
 
-    # Package names are canonicalized
     def test_name_canonicalization(self) -> None:
         """Package names are canonicalized."""
         content = dedent("""
@@ -164,7 +158,7 @@ class TestParseUvLockPackages:
 
         pkgs = parse_uv_lock_packages(content)
 
-        assert "numpy" in pkgs
-        assert "scikit-learn" in pkgs
-        assert str(pkgs[canonicalize_name("numpy")]) == "1.24.3"
-        assert str(pkgs[canonicalize_name("scikit-learn")]) == "1.3.0"
+        assert {name: str(version) for name, version in pkgs.items()} == {
+            "numpy": "1.24.3",
+            "scikit-learn": "1.3.0",
+        }

@@ -5,56 +5,40 @@ files in ``UVREV_SETTINGS`` and ``UVREV_*`` environment variables.
 Its constants and the location of the config file are in ``constants.py``.
 """
 
-import json
-import subprocess
 from dataclasses import dataclass, field
-from functools import cache
 
 import typed_settings as ts
 
 from . import constants
 
 
-@cache
-def installed_python_versions(uv: str = "uv") -> tuple[str, ...]:
-    """The Python versions (major.minor) installed for uv, sorted
+class RemovedSetting(str):
+    """A setting uvrev no longer uses: any value is ignored with a warning.
 
-    Cached, as the settings are created often and uv is asked only once.
-    Empty if uv is not installed: the settings are also needed by commands
-    that work without uv, and the others report the missing uv themselves.
+    The field stays, as typed-settings refuses unknown settings: a config file
+    that still sets it keeps working. Any value is stored as text, the default
+    is empty (see ``Settings.removed``, the hints are in
+    ``constants.REMOVED_SETTINGS``).
 
-    Args:
-        uv: Name of the uv command, started from PATH like everywhere in uvrev
-            (commands.py can not be used here, it imports the settings itself).
+    >>> bool(RemovedSetting()), RemovedSetting(["3.12"])
+    (False, "['3.12']")
     """
-    try:
-        output = subprocess.run(
-            (uv, "python", "list", "--only-installed", "--output-format", "json"),
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout
-    except FileNotFoundError:
-        return ()
-    versions = {
-        tuple(int(part) for part in entry["version"].split(".")[:2])
-        for entry in json.loads(output)
-    }
-    return tuple(f"{major}.{minor}" for major, minor in sorted(versions))
+
+    __slots__ = ()
 
 
 def split_versions(versions: tuple[str, ...]) -> tuple[str, ...]:
     """Split entries like "3.12,3.14" and check the format major.minor
 
     typed-settings splits environment variables at ":" only, so the comma
-    separated form of ``UVREV_PYTHON_VERSIONS_SUPPORTED`` works as well.
+    separated form of ``UVREV_PYTHON_VERSIONS_EXTRA`` works as well.
 
     >>> split_versions(("3.12, 3.14", "3.13"))
     ('3.12', '3.14', '3.13')
     >>> split_versions(("3.x",))
     Traceback (most recent call last):
     ...
-    ValueError: python_versions_supported (UVREV_PYTHON_VERSIONS_SUPPORTED) must be given as major.minor (e.g. 3.12), not '3.x'
+    ValueError: python_versions_extra (UVREV_PYTHON_VERSIONS_EXTRA) must be given as major.minor (e.g. 3.14), not '3.x'
     """
     split = tuple(
         version.strip()
@@ -65,8 +49,8 @@ def split_versions(versions: tuple[str, ...]) -> tuple[str, ...]:
     for version in split:
         if not constants.PYTHON_MINOR_VERSION.fullmatch(version):
             raise ValueError(
-                f"python_versions_supported ({constants.PYTHON_VERSIONS_SUPPORTED_ENV}) must be "
-                f"given as major.minor (e.g. 3.12), not {version!r}"
+                f"python_versions_extra ({constants.PYTHON_VERSIONS_EXTRA_ENV}) must be "
+                f"given as major.minor (e.g. 3.14), not {version!r}"
             )
     return split
 
@@ -75,8 +59,8 @@ def split_versions(versions: tuple[str, ...]) -> tuple[str, ...]:
 class Settings:
     """Settings of uvrev
 
-    >>> Settings(python_versions_supported=("3.12",))
-    Settings(protect=True, chmod_command='chmod', protect_mode='a-w', unprotect_mode='u+w', compile_bytecode=True, python_versions_supported=('3.12',), verify_after_change=False)
+    >>> Settings(python_versions_extra=("3.14",))
+    Settings(protect=True, chmod_command='chmod', protect_mode='a-w', unprotect_mode='u+w', compile_bytecode=True, python_versions_extra=('3.14',), verify_after_change=False, python_versions_supported='')
     """
 
     # Make the .venv read-only, so it can only be changed by uvrev
@@ -89,20 +73,35 @@ class Settings:
     unprotect_mode: str = "u+w"
     # Compile bytecode on install, a protected .venv can not cache it later
     compile_bytecode: bool = True
-    # Python versions (major.minor) the environments are resolved for
-    # (tool.uv.environments), by default the Python versions installed for uv
-    python_versions_supported: tuple[str, ...] = field(
-        default_factory=installed_python_versions
-    )
+    # Python versions (major.minor) the environments are resolved for as well
+    # (tool.uv.environments), besides the version of their interpreter: to
+    # prepare an upgrade of Python
+    python_versions_extra: tuple[str, ...] = ()
     # Run `uvrev verify --fix` after every change of an environment
     verify_after_change: bool = False
+    # removed in 0.8, see constants.REMOVED_SETTINGS
+    python_versions_supported: RemovedSetting = field(default_factory=RemovedSetting)
 
     def __post_init__(self) -> None:
         # frozen dataclass: bypass __setattr__ to store the split versions
         object.__setattr__(
             self,
-            "python_versions_supported",
-            split_versions(self.python_versions_supported),
+            "python_versions_extra",
+            split_versions(self.python_versions_extra),
+        )
+
+    def removed(self) -> tuple[str, ...]:
+        """The names of the removed settings that are set (they are ignored)
+
+        >>> Settings(python_versions_supported=RemovedSetting("3.12")).removed()
+        ('python_versions_supported',)
+        >>> Settings().removed()
+        ()
+        """
+        return tuple(
+            name
+            for name, value in vars(self).items()
+            if isinstance(value, RemovedSetting) and value
         )
 
 

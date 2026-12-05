@@ -1,55 +1,48 @@
-from pathlib import Path
+"""The project and the normalized requirement"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
 
 import pytest
 
-from uvrev.settings import Settings
-from uvrev.types import NormalizedRequirement, UVRevProject
+from uvrev.types import NormalizedRequirement
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from uvrev.types import UVRevProject
 
 
 class TestUVRevProject:
     """Tests for UVRevProject dataclass."""
 
-    # Directory doesn't exist
-    def test_not_exists_no_directory(self) -> None:
+    def test_not_exists_no_directory(self, project: UVRevProject) -> None:
         """Non-existent directory."""
-        project = UVRevProject(Path("/nonexistent/path"), Settings())
-
         assert not project.exists()
 
-    # Directory exists but no pyproject.toml
-    def test_not_exists_no_pyproject(self, tmp_path: Path) -> None:
+    def test_not_exists_no_pyproject(self, project: UVRevProject) -> None:
         """Directory exists but no pyproject.toml."""
-        project_dir = tmp_path / "project"
-        project_dir.mkdir()
-
-        project = UVRevProject(project_dir, Settings())
+        project.project_path.mkdir(parents=True)
 
         assert not project.exists()
 
-    # Both exist and not a package
-    def test_exists(self, tmp_path: Path) -> None:
+    def test_exists(self, project: UVRevProject) -> None:
         """Both directory and pyproject.toml exist."""
-        project_dir = tmp_path / "testproject"
-        project_dir.mkdir()
-        (project_dir / "pyproject.toml").write_text("[tool.uv]\npackage = false\n")
-        proj = UVRevProject(project_dir, Settings())
+        project.project_path.mkdir(parents=True)
+        project.pyproject_path.write_text("[tool.uv]\npackage = false\n")
 
-        assert proj.exists() is True
+        assert project.exists() is True
 
-    # Properties return correct paths
-    def test_properties(self, tmp_path: Path) -> None:
+    def test_properties(self, project: UVRevProject, project_path: Path) -> None:
         """Properties return correct paths."""
-        project_dir = tmp_path / "myproject"
-        project = UVRevProject(project_dir, Settings())
-
-        assert project.pyproject_path == project_dir / "pyproject.toml"
-        assert project.lock_path == project_dir / "uv.lock"
+        assert project.pyproject_path == project_path / "pyproject.toml"
+        assert project.lock_path == project_path / "uv.lock"
 
 
 class TestNormalizedRequirement:
     """Tests for NormalizedRequirement class."""
 
-    # Names are canonicalized
     @pytest.mark.parametrize(
         ("req_string", "expected_name"),
         [
@@ -68,16 +61,6 @@ class TestNormalizedRequirement:
 
         assert req.name == expected_name
 
-    # Different variants normalize to same value
-    def test_variant_equivalence(self) -> None:
-        """Different variants normalize to same value."""
-        req1 = NormalizedRequirement("Scikit-Learn>=1.0")
-        req2 = NormalizedRequirement("scikit_learn>=1.0")
-        req3 = NormalizedRequirement("SCIKIT_LEARN>=1.0")
-
-        assert req1.name == req2.name == req3.name
-
-    # Specifiers are preserved
     @pytest.mark.parametrize(
         ("req_string", "expected_specifier"),
         [

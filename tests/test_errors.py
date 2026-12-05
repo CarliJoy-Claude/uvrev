@@ -1,28 +1,29 @@
 """With --json every failure prints a report, missing commands are named"""
 
-import json
+from __future__ import annotations
+
 import shutil
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from click.testing import CliRunner, Result
-from conftest import Invoker
 
-from uvrev.cli import cli
 from uvrev.commands import git, uv
 from uvrev.exceptions import CommandNotFoundError
-from uvrev.reporting import Services
-from uvrev.settings import Settings, installed_python_versions, load_settings
-from uvrev.types import UVRevProject
-from uvrev.verify import VerifyResult
+from uvrev.testing_helpers import invoke_with_verify, json_report, uncommitted
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from click.testing import Result
+
+    from uvrev.testing_helpers import Invoker
+    from uvrev.types import UVRevProject
+    from uvrev.verify import VerifyResult
 
 
 def error_report(result: Result) -> dict[str, Any]:
     """The report of a failed command: nothing else is on stdout, exit code 1"""
-    assert result.exit_code == 1, result.output
-    report: dict[str, Any] = json.loads(result.stdout)
-    assert report["status"] == "error"
+    report = json_report(result, exit_code=1)
     assert report["all_changed_packages"] == []
     return report
 
@@ -52,6 +53,24 @@ class TestUnknownEnvironment:
             "dry_run": False,
         }
         assert report["revision"] is None
+        # the environment does not exist: git is not asked for its revision
+        assert "git" not in result.stderr
+
+    def test_path(
+        self,
+        invoke: Invoker,
+        fake_basedir: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The report has the path the environment would have, not one in the working directory"""
+        monkeypatch.chdir(tmp_path)
+
+        result = invoke("protect", "-e", "nope", "--json")
+
+        assert json_report(result, exit_code=1)["path"] == str(
+            fake_basedir / "nope" / ".venv"
+        )
 
     def test_without_json(self, invoke: Invoker, fake_basedir: Path) -> None:
         """Without --json it is a usage error like before"""
@@ -97,10 +116,7 @@ class TestMissingCommand:
         assert "The 'uv' command was not found" in report["error_message"]
         assert report["revision"] == 1
         # nothing is left behind
-        status = git(
-            "status", "--porcelain", project=synced_project, capture_output=True
-        )
-        assert status == ""
+        assert uncommitted(synced_project) == ""
 
     def test_uv(
         self,
@@ -131,12 +147,10 @@ class TestMissingCommand:
         assert result.exit_code == 1
         assert "The 'git' command was not found" in result.stderr
 
-    def test_settings_without_uv(self) -> None:
-        """The default of python_versions_supported does not need uv"""
-        assert installed_python_versions("uvrev-test-missing-uv") == ()
-
-    def test_missing_directory_is_no_missing_command(self, tmp_path: Path) -> None:
-        project = UVRevProject(tmp_path / "missing", Settings())
+    def test_missing_directory_is_no_missing_command(
+        self, project: UVRevProject
+    ) -> None:
+        """The project folder does not exist"""
 
         with pytest.raises(FileNotFoundError):
             git("status", project=project)
@@ -156,9 +170,7 @@ def test_unexpected_error_json(synced_project: UVRevProject) -> None:
     def broken(project: UVRevProject, fix: bool) -> VerifyResult:
         raise RuntimeError("boom")
 
-    services = Services(load_settings(), verify=broken)
-
-    result = CliRunner().invoke(cli, ("sync", "--verify", "--json"), obj=services)
+    result = invoke_with_verify(broken, "sync", "--verify", "--json")
 
     assert isinstance(result.exception, RuntimeError)
     report = error_report(result)

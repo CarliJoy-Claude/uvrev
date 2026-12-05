@@ -41,21 +41,28 @@ UNPROTECTED_MARKER_FILE: Final[str] = ".unprotected"
 PYTHON_NAME: Final[NormalizedName] = canonicalize_name("python")
 
 # --- cli.py
-INCOMPLETE_HINT = " (not created successfully, run 'uvrev env fix {name}' if it works)"
+INCOMPLETE_HINT: Final[str] = (
+    " (not created successfully, run 'uvrev env fix {name}' if it works)"
+)
 
 # --- commands.py
 # stdout of internal commands is redirected here, so uvrev's stdout stays parseable
-STDERR_FD = 2
+STDERR_FD: Final[int] = 2
+# shown on stderr after each timed command or step
+ELAPSED_MESSAGE: Final[str] = "   ⮩ Executed in {seconds:.1f} seconds"
 
 # --- interpreter.py
+# The path an interpreter was started by: a launcher (e.g. the trampoline of
+# pixi) reports the interpreter it starts. One line, as the command is shown.
+PRINT_EXECUTABLE: Final[str] = "import sys; print(sys.executable)"
 # Prints the version of the running interpreter, PEP 440 compatible
 # (platform.python_version() can be e.g. "3.15.0a1+" which is no valid version)
-PRINT_PYTHON_VERSION = """
-import sys
-v = sys.version_info
-pre = {"alpha": "a", "beta": "b", "candidate": "rc"}.get(v.releaselevel)
-print(f"{v.major}.{v.minor}.{v.micro}" + (f"{pre}{v.serial}" if pre else ""))
-"""
+# One line, as the command is shown on stderr.
+PRINT_PYTHON_VERSION: Final[str] = (
+    "import sys; v = sys.version_info; "
+    'pre = {"alpha": "a", "beta": "b", "candidate": "rc"}.get(v.releaselevel); '
+    'print(f"{v.major}.{v.minor}.{v.micro}" + (f"{pre}{v.serial}" if pre else ""))'
+)
 
 # --- marker.py
 # Seconds between two looks at the clock of the filesystem. Old filesystems
@@ -83,13 +90,30 @@ SCHEMA_VERSION: Final[int] = 2
 # --- reporting.py
 # key in click.Context.meta: error found while parsing the options, raised when
 # the command is invoked, so it is reported like the failures of the command
-DEFERRED_ERROR = "uvrev.deferred_error"
+DEFERRED_ERROR: Final[str] = "uvrev.deferred_error"
+# key in the meta of the click context: the timings of a call, before its
+# Services exist (e.g. if the settings are invalid)
+TIMINGS_META: Final[str] = "uvrev.timings"
+# key in the meta of the click context: the report, printed when the command ended
+PENDING_REPORT: Final[str] = "uvrev.pending_report"
+# name of the timing of the whole command in the JSON report
+MAIN_TIMING: Final[str] = "main()"
 
 # --- settings.py
 APPNAME: Final[str] = "uvrev"
 CONFIG_FILE_NAME: Final[str] = "config.toml"
-# environment variable of the setting ``python_versions_supported``
-PYTHON_VERSIONS_SUPPORTED_ENV: Final[str] = "UVREV_PYTHON_VERSIONS_SUPPORTED"
+# environment variable of the setting ``python_versions_extra``
+PYTHON_VERSIONS_EXTRA_ENV: Final[str] = "UVREV_PYTHON_VERSIONS_EXTRA"
+# settings that are no longer used: what to do instead, shown if one is set
+REMOVED_SETTINGS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "python_versions_supported": (
+            "an environment is resolved for the Python version of its interpreter; "
+            "to prepare an upgrade of Python, add the new version to the setting "
+            f"python_versions_extra ({PYTHON_VERSIONS_EXTRA_ENV})"
+        ),
+    }
+)
 PYTHON_MINOR_VERSION: Final[re.Pattern[str]] = re.compile(r"\d+\.\d+")
 
 # --- tool.py

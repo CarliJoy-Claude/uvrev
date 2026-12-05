@@ -2,11 +2,12 @@
 
 The dataclasses define the schema (the field order is the order in the JSON),
 the README documents it. They only convert results into JSON compatible values:
-when a report is printed is decided in ``cli.py``.
+the commands hand them to ``emit_report`` and ``ReportingCommand`` prints them
+when the command ended (``reporting.py``).
 """
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from typing import Literal, Self, TypedDict
 
@@ -16,7 +17,7 @@ from . import constants
 from .differ import Changes, Diff, Names, VersionChange
 from .repair import RepairResult
 from .revisions import RevisionChange
-from .types import Revision
+from .types import ElapsedSeconds, Revision, TimedName
 from .verify import Problem, VerifyResult
 
 # value of a command line option in the report
@@ -157,9 +158,38 @@ class CommandReport:
     arguments: tuple[str, ...]
     options: Mapping[str, Option]
 
-    def to_json(self) -> str:
-        """Serialize the report, tuples become JSON arrays."""
-        return json.dumps(asdict(self), indent=2)
+    def to_json(self, timings: Sequence[tuple[TimedName, ElapsedSeconds]] = ()) -> str:
+        """Serialize the report, tuples become JSON arrays.
+
+        Args:
+            timings: The times of the commands and steps, the last field
+                ``timings`` (in seconds, rounded to milliseconds).
+
+        >>> report = CommandReport(2, "success", "list", (), {})
+        >>> print(report.to_json([("$ uv tree", 0.12345), ("main()", 0.5)]))
+        {
+          "schema_version": 2,
+          "status": "success",
+          "command": "list",
+          "arguments": [],
+          "options": {},
+          "timings": [
+            {
+              "cmd": "$ uv tree",
+              "seconds": 0.123
+            },
+            {
+              "cmd": "main()",
+              "seconds": 0.5
+            }
+          ]
+        }
+        """
+        data = asdict(self)
+        data["timings"] = [
+            {"cmd": name, "seconds": round(seconds, 3)} for name, seconds in timings
+        ]
+        return json.dumps(data, indent=2)
 
 
 @dataclass(frozen=True)
@@ -204,9 +234,9 @@ class Report(CommandReport):
             change: Outcome of the command.
             options: Options given to the subcommand, e.g. ``{"upgrade_all": True}``.
             verify: Result of verifying (and fixing) the venv afterwards.
-            repair: Repair of the unprotected environment before the change.
             error_message: Error that occurred after the change (e.g. the venv
                 could not be fixed), marks the report as failed.
+            repair: Repair of the unprotected environment before the change.
 
         Examples:
             >>> from packaging.version import Version
@@ -239,7 +269,7 @@ class Report(CommandReport):
         """
         return cls(
             schema_version=constants.SCHEMA_VERSION,
-            status="error" if error_message else "success",
+            status="error" if error_message is not None else "success",
             command=command,
             arguments=arguments,
             options=dict(options or {}),
@@ -322,7 +352,8 @@ class Report(CommandReport):
               "environments": null,
               "repair": null,
               "verify": null,
-              "error_message": "boom"
+              "error_message": "boom",
+              "timings": []
             }
         """
         unchanged = RevisionChange(Revision(0), Revision(0))

@@ -8,7 +8,7 @@ What a command changes in the files is decided in ``operations.py``.
 """
 
 import contextlib
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -204,13 +204,12 @@ def create_revision(
 
     old = committed_state(project)
     current = current_state(project)
-    if old == current:
-        return RevisionChange(last_rev, last_rev)
     if is_same_state(old, current):
-        # only "name" was rewritten to "name>=0" (or back): keep the committed
-        # files instead of an empty revision
-        committed = (name for name, content in old.items() if content)
-        git("checkout", "HEAD", "--", *committed, project=project)
+        if old != current:
+            # only "name" was rewritten to "name>=0" (or back): keep the
+            # committed files instead of an empty revision
+            committed = (name for name, content in old.items() if content)
+            git("checkout", "HEAD", "--", *committed, project=project)
         return RevisionChange(last_rev, last_rev)
 
     rev_num = Revision(last_rev + 1)
@@ -250,7 +249,7 @@ def preview_change(project: UVRevProject, scratch: UVRevProject) -> RevisionChan
 
 
 @contextlib.contextmanager
-def reset_on_failure(project: UVRevProject) -> Iterator[None]:
+def reset_on_failure(project: UVRevProject) -> Generator[None]:
     """Reset the files to the last revision, if a command fails.
 
     Used around commands that change the files, so a failure (e.g. the Python
@@ -263,13 +262,28 @@ def reset_on_failure(project: UVRevProject) -> Iterator[None]:
         # a failed command, or a missing one (uv, chmod)
         reset = committed_files(project, "HEAD", project.source_paths)
         git("checkout", "HEAD", "--", *reset, project=project)
+        remove_others(project, reset)
         raise
+
+
+def remove_others(project: UVRevProject, names: tuple[str, ...]) -> None:
+    """Remove the files of the environment that are not in a revision.
+
+    Args:
+        project: The project, or its scratch copy in a dry run.
+        names: The files the revision has (see ``committed_files``).
+    """
+    for path in project.source_paths:
+        if path.name not in names:
+            path.unlink(missing_ok=True)
 
 
 def restore_files(
     project: UVRevProject, target: UVRevProject, revision: Revision
 ) -> None:
     """Write the files of a revision of the project into the target.
+
+    Files the revision does not have are removed.
 
     The exact Python version is not restored, it is recorded again from the
     recreated virtual environment.
@@ -287,11 +301,14 @@ def restore_files(
         git("rev-parse", tag_name, project=project, capture_output=True)
     except SubprocessFailure:
         raise RevisionNotFoundError(f"Revision {revision} does not exist") from None
-    for name in committed_files(project, tag_name, project.source_paths):
+    names = committed_files(project, tag_name, project.source_paths)
+    for name in names:
         content = git(
             "show", f"{tag_name}:{name}", project=project, capture_output=True
         )
         target.project_path.joinpath(name).write_text(content)
+    # e.g. .python-version, which revisions of old environments do not have
+    remove_others(target, names)
 
 
 def show_history(project: UVRevProject) -> str:

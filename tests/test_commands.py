@@ -1,13 +1,18 @@
-from pathlib import Path
-from typing import Protocol
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Protocol
 
 import pytest
 
 from uvrev import commands
-from uvrev.commands import uv, uv_environ
+from uvrev.commands import TimingLog, step, uv, uv_environ
 from uvrev.exceptions import SubprocessFailure
 from uvrev.settings import Settings
-from uvrev.types import UVRevProject
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from uvrev.types import UVRevProject
 
 
 class Command(Protocol):
@@ -19,14 +24,15 @@ class TestFailing:
         "cmd",
         [pytest.param(commands.git, id="git"), pytest.param(commands.uv, id="uv")],
     )
-    def test_fail(self, cmd: Command, tmp_path: Path) -> None:
-        proj = UVRevProject(tmp_path, Settings())
+    def test_fail(self, cmd: Command, project: UVRevProject) -> None:
+        project.project_path.mkdir(parents=True)
         with pytest.raises(SubprocessFailure):
-            cmd("not-a-valid-command", project=proj)
+            cmd("not-a-valid-command", project=project)
 
 
 class TestUV:
-    def test_environ(self) -> None:
+    @pytest.mark.parametrize("settings", [Settings(compile_bytecode=False)])
+    def test_environ(self, project: UVRevProject) -> None:
         """
         uv gets the environment without VIRTUAL_ENV (it confuses uv) and UV_PYTHON
         """
@@ -35,8 +41,6 @@ class TestUV:
             "UV_PYTHON": "3.8",
             "KEEP_ME": "IN",
         }
-        project = UVRevProject(Path("/"), Settings(compile_bytecode=False))
-
         env = uv_environ(project, environ)
 
         assert "VIRTUAL_ENV" not in env
@@ -47,12 +51,57 @@ class TestUV:
         assert environ["VIRTUAL_ENV"] == "/home/user/.venv"
 
     def test_virtual_env_ignored(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self,
+        project: UVRevProject,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capfd: pytest.CaptureFixture[str],
     ) -> None:
-        """A really activated other venv does not change the project's venv"""
-        monkeypatch.setenv("VIRTUAL_ENV", str(tmp_path / "other" / ".venv"))
-        project = UVRevProject(tmp_path, Settings())
+        """A really activated other venv is not used, uv does not warn about it"""
+        other = tmp_path / "other" / ".venv"
+        monkeypatch.setenv("VIRTUAL_ENV", str(other))
+        project.project_path.mkdir(parents=True)
+        uv("init", "--bare", "--no-workspace", ".", project=project)
 
-        output = uv("--version", project=project, capture_output=True)
+        uv("sync", project=project)
 
-        assert output.startswith("uv ")
+        assert project.venv_path.is_dir()
+        assert not other.exists()
+        assert "VIRTUAL_ENV" not in capfd.readouterr().err
+
+
+class TestTimings:
+    def test_failure_is_recorded(self) -> None:
+        log = TimingLog()
+
+        with pytest.raises(RuntimeError), log.timed("broken()", show=False):
+            raise RuntimeError
+
+        assert [name for name, _ in log.entries()] == ["broken()"]
+
+    def test_command(
+        self,
+        project: UVRevProject,
+        timings: TimingLog,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """A command is recorded by its command line and shows its time"""
+        project.project_path.mkdir(parents=True)
+
+        uv("--version", project=project, capture_output=True)
+
+        ((name, seconds),) = timings.entries()
+        assert name == "$ uv --version"
+        assert seconds >= 0
+        assert "⮩ Executed in" in capsys.readouterr().err
+
+    def test_step(self, capsys: pytest.CaptureFixture[str]) -> None:
+        """A step is shown before it runs and timed like a command"""
+        log = TimingLog()
+
+        with step(log, "check_files()"):
+            pass
+
+        assert [name for name, _ in log.entries()] == ["check_files()"]
+        err = capsys.readouterr().err
+        assert err.index("check_files()") < err.index("⮩ Executed in")

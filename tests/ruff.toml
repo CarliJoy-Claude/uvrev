@@ -1,0 +1,14 @@
+# The tests import types only for type checkers (behind `if TYPE_CHECKING:`):
+# with --import-mode=importlib they must not import each other at runtime.
+extend = "../pyproject.toml"
+# relative to this file: uvrev stays first-party for the sorting of imports
+src = ["..", "../src"]
+
+[lint]
+extend-select = ["TC"] # flake8-type-checking
+# lets the fixes of TC add `from __future__ import annotations`
+future-annotations = true
+
+[lint.flake8-type-checking]
+# also a type imported together with names used at runtime
+strict = true

@@ -24,11 +24,11 @@ when it was touched), as ``time.time()`` is not aligned with file timestamps.
 import os
 import signal
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, get_args
+from typing import Literal, TypeGuard, get_args
 
 from . import constants
 
@@ -68,10 +68,18 @@ def parse_marker(content: str) -> Marker:
     Marker(state='undefined', stamp=0)
     """
     lines = content.split()
-    known = get_args(MarkerState.__value__)
-    if len(lines) != 2 or not lines[0].isdecimal() or lines[1] not in known:  # noqa: PLR2004
+    if len(lines) != 2 or not lines[0].isdecimal() or not is_state(lines[1]):  # noqa: PLR2004
         return Marker("undefined")
-    return Marker(lines[1], int(lines[0]))  # type: ignore[arg-type]
+    return Marker(lines[1], int(lines[0]))
+
+
+def is_state(text: str) -> TypeGuard[MarkerState]:
+    """True if the text is a known state of the marker
+
+    >>> is_state("post-chmod"), is_state("something-else")
+    (True, False)
+    """
+    return text in get_args(MarkerState.__value__)
 
 
 def read_marker(path: Path) -> Marker | None:
@@ -148,7 +156,7 @@ def wait_for_clock(
 
 
 @contextmanager
-def uninterrupted() -> Iterator[None]:
+def uninterrupted() -> Generator[None]:
     """Ignore Ctrl+C and requests to terminate within the block.
 
     Started commands (chmod) inherit it, so they are not stopped either.

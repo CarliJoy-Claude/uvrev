@@ -1,17 +1,25 @@
 """The revisions are committed with uvrev's own git identity, without signing"""
 
+from __future__ import annotations
+
 import getpass
 import socket
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
-from conftest import Invoker
 
 from uvrev import constants
 from uvrev.commands import git
 from uvrev.environment import git_identity, use_default_branch
 from uvrev.settings import Settings
 from uvrev.types import UVRevProject
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from uvrev.commands import TimingLog
+    from uvrev.testing_helpers import Invoker
+    from uvrev.types import Runner
 
 
 def config(project: UVRevProject, key: str) -> str:
@@ -47,12 +55,11 @@ def test_identity_unknown_user() -> None:
 
 
 def test_create_and_change(
-    invoke: Invoker, fake_basedir: Path, no_identity: None
+    invoke: Invoker, project: UVRevProject, no_identity: None
 ) -> None:
     result = invoke("env", "create")
 
     assert result.exit_code == 0, result.output
-    project = UVRevProject(fake_basedir / constants.DEFAULT_ENV, Settings())
     assert config(project, "user.name") == "uvrev"
     assert config(project, "user.email") == git_identity()
     assert config(project, "commit.gpgsign") == "false"
@@ -79,10 +86,9 @@ def test_create_and_change(
     assert tagger.strip() == f"uvrev <{git_identity()}>"
 
 
-def test_fix(invoke: Invoker, fake_basedir: Path) -> None:
+def test_fix(invoke: Invoker, project: UVRevProject) -> None:
     """env fix configures environments created by an older uvrev"""
     assert invoke("env", "create").exit_code == 0
-    project = UVRevProject(fake_basedir / constants.DEFAULT_ENV, Settings())
     for key in ("user.name", "user.email", "commit.gpgsign", "tag.gpgsign"):
         git("config", "--local", "--unset", key, project=project)
 
@@ -92,13 +98,14 @@ def test_fix(invoke: Invoker, fake_basedir: Path) -> None:
     assert config(project, "commit.gpgsign") == "false"
 
 
-def test_inside_other_repository(fake_basedir: Path) -> None:
+def test_inside_other_repository(
+    project: UVRevProject, fake_basedir: Path, runner: Runner, timings: TimingLog
+) -> None:
     """uv init creates no repository in a folder that is already in one:
     the HEAD of the other repository is not changed"""
     fake_basedir.mkdir(parents=True, exist_ok=True)
-    outer = UVRevProject(fake_basedir, Settings())
+    outer = UVRevProject(fake_basedir, Settings(), runner, timings)
     git("init", "--initial-branch=trunk", project=outer)
-    project = UVRevProject(fake_basedir / constants.DEFAULT_ENV, Settings())
     project.project_path.mkdir()
 
     use_default_branch(project)

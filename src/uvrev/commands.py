@@ -1,16 +1,20 @@
 """Run the external commands uvrev is built on: ``uv``, ``git`` and others.
 
-The commands are shown before they run, their stdout goes to stderr (so
-uvrev's stdout stays parseable) and a failure becomes a ``SubprocessFailure``.
-What the commands are used for is decided by the callers.
+Every command goes through ``execute``: it is shown before it runs, started by
+the ``Runner`` of the caller, timed with its ``Timings`` (see ``TimingLog``),
+its stdout goes to stderr (so uvrev's stdout stays parseable) and a failure
+becomes a ``SubprocessFailure``. What the commands are used for is decided by
+the callers.
 """
 
 import os
 import shlex
 import shutil
 import subprocess
-from collections.abc import Iterator, Mapping
+import time
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
 from typing import Protocol
@@ -19,7 +23,69 @@ import click
 
 from . import constants
 from .exceptions import CommandNotFoundError, SubprocessFailure
-from .types import UVRevProject
+from .types import ElapsedSeconds, Runner, TimedName, Timings, UVRevProject
+
+
+class SubprocessRunner:
+    """Starts the processes with ``subprocess.run``, see ``Runner``"""
+
+    def __call__(
+        self,
+        cmd: tuple[str, ...],
+        *,
+        cwd: Path | None,
+        env: Mapping[str, str] | None,
+        stdin: str | None,
+        stdout: int | None,
+        stderr: int | None,
+    ) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            cmd,
+            cwd=cwd,
+            env=None if env is None else dict(env),
+            input=stdin,
+            stdout=stdout,
+            stderr=stderr,
+            text=True,
+            check=False,
+        )
+
+
+@dataclass(frozen=True)
+class TimingLog:
+    """Collects the times of a call of uvrev, see ``Timings``.
+
+    The only mutable state of a call: entries are only appended, one log per
+    call (or test), ``entries()`` returns a snapshot.
+
+    >>> log = TimingLog()
+    >>> with log.timed("check_files()", show=False):
+    ...     pass
+    >>> [name for name, _ in log.entries()]
+    ['check_files()']
+    """
+
+    _entries: list[tuple[TimedName, ElapsedSeconds]] = field(
+        default_factory=list, init=False, repr=False
+    )
+
+    @contextmanager
+    def timed(self, name: TimedName, show: bool = True) -> Generator[None]:
+        start = time.perf_counter()
+        try:
+            yield
+        finally:
+            seconds = time.perf_counter() - start
+            self._entries.append((name, seconds))
+            if show:
+                click.secho(
+                    constants.ELAPSED_MESSAGE.format(seconds=seconds),
+                    fg="cyan",
+                    err=True,
+                )
+
+    def entries(self) -> tuple[tuple[TimedName, ElapsedSeconds], ...]:
+        return tuple(self._entries)
 
 
 def show_cmd(cmd: tuple[str, ...]) -> None:
@@ -32,7 +98,25 @@ def show_cmd(cmd: tuple[str, ...]) -> None:
 
 
 @contextmanager
-def needs_command(command: str, environ: Mapping[str, str]) -> Iterator[None]:
+def step(timings: Timings, name: TimedName) -> Generator[None]:
+    """A step of uvrev itself that takes time: shown and timed like a command.
+
+    A step must not run commands, so no time is counted twice.
+
+    Args:
+        timings: Records the time of the step.
+        name: The function doing the step, e.g. ``check_files()``.
+    """
+    click.echo(
+        click.style("⏵ ", fg="red", bold=True) + click.style(name, fg="magenta"),
+        err=True,
+    )
+    with timings.timed(name):
+        yield
+
+
+@contextmanager
+def needs_command(command: str, environ: Mapping[str, str]) -> Generator[None]:
     """Raise a clear error, if the command started within the block is missing.
 
     Args:
@@ -57,20 +141,73 @@ def show_cwd_change(project_path: Path) -> None:
     show_cmd(("cd", str(project_path)))
 
 
+def execute(
+    cmd: tuple[str, ...],
+    runner: Runner,
+    timings: Timings,
+    *,
+    cwd: Path | None = None,
+    env: Mapping[str, str] | None = None,
+    stdin: str | None = None,
+    stdout: int | None = constants.STDERR_FD,
+    stderr: int | None = None,
+    check: bool = True,
+) -> subprocess.CompletedProcess[str]:
+    """Show a command, run it and time it.
+
+    Args:
+        cmd: Command and its arguments.
+        runner: Starts the process.
+        timings: Records the time of the command (as ``$ <command line>``),
+            also if it fails.
+        cwd: Directory to run the command in, None for the current one.
+        env: Environment of the command, None for the one of uvrev.
+        stdin: Text given to the command on stdin.
+        stdout: Where stdout of the command goes: to stderr by default,
+            ``subprocess.PIPE`` to capture it, None to keep it on stdout.
+        stderr: ``subprocess.PIPE`` to capture stderr: it is still shown (when the
+            command finished) and given in the ``SubprocessFailure``.
+        check: Raise a ``SubprocessFailure`` if the command fails.
+
+    Returns:
+        The finished process, with the captured output.
+
+    Raises:
+        SubprocessFailure: If ``check`` is set and the command fails.
+        CommandNotFoundError: If the command is not installed.
+    """
+    show_cmd(cmd)
+    with (
+        timings.timed(f"$ {shlex.join(cmd)}"),
+        needs_command(cmd[0], os.environ if env is None else env),
+    ):
+        result = runner(
+            cmd, cwd=cwd, env=env, stdin=stdin, stdout=stdout, stderr=stderr
+        )
+        if stderr == subprocess.PIPE:
+            click.echo(result.stderr, err=True, nl=False)
+    if check and result.returncode != 0:
+        raise SubprocessFailure(
+            subprocess.CalledProcessError(
+                result.returncode, cmd, result.stdout, result.stderr
+            )
+        )
+    return result
+
+
 def run_in(
-    cwd: Path,
+    project: UVRevProject,
     cmd: tuple[str, ...],
     env: Mapping[str, str] | None = None,
     stdout: int | None = constants.STDERR_FD,
 ) -> str:
-    """Show a command and run it in a directory.
+    """Show a command and run it in the folder of a project.
 
     Args:
-        cwd: Directory to run the command in.
+        project: Project to run the command in, with its runner and timings.
         cmd: Command and its arguments.
         env: Environment of the command, None for the one of uvrev.
-        stdout: Where stdout of the command goes: to stderr by default,
-            ``subprocess.PIPE`` to capture it, None to keep it on stdout.
+        stdout: See ``execute``.
 
     Returns:
         The captured stdout, otherwise an empty string.
@@ -79,27 +216,16 @@ def run_in(
         SubprocessFailure: If the command fails.
         CommandNotFoundError: If the command is not installed.
     """
-    show_cwd_change(cwd)
-    show_cmd(cmd)
-    try:
-        with needs_command(cmd[0], os.environ if env is None else env):
-            result = subprocess.run(
-                cmd, cwd=cwd, env=env, stdout=stdout, text=True, check=True
-            )
-    except subprocess.CalledProcessError as e:
-        raise SubprocessFailure(e) from e
+    show_cwd_change(project.project_path)
+    result = execute(
+        cmd,
+        project.runner,
+        project.timings,
+        cwd=project.project_path,
+        env=env,
+        stdout=stdout,
+    )
     return result.stdout or ""
-
-
-def run_cmd(*cmd: str, cwd: Path) -> None:
-    """
-    Execute a command in a directory, its stdout goes to stderr
-
-    Args:
-        *cmd: Command and its arguments
-        cwd: Directory to run command in
-    """
-    run_in(cwd, cmd)
 
 
 def git(*args: str, project: UVRevProject, capture_output: bool = False) -> str:
@@ -115,7 +241,7 @@ def git(*args: str, project: UVRevProject, capture_output: bool = False) -> str:
         Command stdout if capture_output=True, otherwise an empty string
     """
     stdout = subprocess.PIPE if capture_output else constants.STDERR_FD
-    return run_in(project.project_path, ("git", *args), stdout=stdout)
+    return run_in(project, ("git", *args), stdout=stdout)
 
 
 def uv_environ(project: UVRevProject, environ: Mapping[str, str]) -> dict[str, str]:
@@ -123,7 +249,7 @@ def uv_environ(project: UVRevProject, environ: Mapping[str, str]) -> dict[str, s
 
     >>> from uvrev.settings import Settings
     >>> env = uv_environ(
-    ...     UVRevProject(Path("/project"), Settings()),
+    ...     UVRevProject(Path("/project"), Settings(), SubprocessRunner(), TimingLog()),
     ...     {"VIRTUAL_ENV": "/home/user/.venv", "UV_PYTHON": "3.8", "KEEP_ME": "IN"},
     ... )
     >>> sorted(env.items())
@@ -137,35 +263,49 @@ def uv_environ(project: UVRevProject, environ: Mapping[str, str]) -> dict[str, s
     return env
 
 
-def uv(
-    *args: str,
-    project: UVRevProject,
-    keep_stdout: bool = False,
-    capture_output: bool = False,
-) -> str:
+def uv(*args: str, project: UVRevProject, capture_output: bool = False) -> str:
     """
     Execute uv command in project directory
 
     Args:
         *args: UV command arguments
         project: Project to run command in
-        keep_stdout: If True, the command writes to stdout, otherwise to stderr
         capture_output: If True, capture and return stdout
 
     Returns:
         Command stdout if capture_output=True, otherwise an empty string
     """
-    stdout: int | None = constants.STDERR_FD
-    if capture_output:
-        stdout = subprocess.PIPE
-    elif keep_stdout:
-        stdout = None
-    env = uv_environ(project, os.environ)
-    return run_in(project.project_path, ("uv", *args), env, stdout)
+    stdout = subprocess.PIPE if capture_output else constants.STDERR_FD
+    return run_in(project, ("uv", *args), uv_environ(project, os.environ), stdout)
+
+
+def uv_run(*args: str, project: UVRevProject) -> int:
+    """Run a command of the user with ``uv run`` in the folder of a project.
+
+    The command writes to stdout, and its failure is no failure of uvrev:
+    its exit code is returned, so ``uvrev run`` can exit with it.
+
+    Args:
+        *args: Arguments of ``uv run``, e.g. ``--no-sync pytest``.
+        project: Project to run the command in.
+
+    Returns:
+        The exit code of the command (or of uv, if uv fails).
+    """
+    show_cwd_change(project.project_path)
+    return execute(
+        ("uv", "run", *args),
+        project.runner,
+        project.timings,
+        cwd=project.project_path,
+        env=uv_environ(project, os.environ),
+        stdout=None,
+        check=False,
+    ).returncode
 
 
 class UvRunner(Protocol):
-    """Signature of uv_tool, so tests can give another runner"""
+    """Runs uv for ``uvrev tool``, which is not bound to a project (see ``UvTool``)"""
 
     def __call__(
         self,
@@ -177,54 +317,47 @@ class UvRunner(Protocol):
     ) -> str: ...
 
 
-def uv_tool(
-    *args: str,
-    env: Mapping[str, str],
-    stdin: str | None = None,
-    capture_stdout: bool = False,
-    capture_stderr: bool = False,
-) -> str:
-    """
-    Execute uv command for ``uvrev tool``, which is not bound to a project
+@dataclass(frozen=True)
+class UvTool:
+    """Runs uv for ``uvrev tool``, which is not bound to a project"""
 
-    Args:
-        *args: UV command arguments
-        env: Complete environment of the uv process
-        stdin: Text given to uv on stdin
-        capture_stdout: If True, capture and return stdout, otherwise write to stderr
-        capture_stderr: If True, capture stderr, it is still shown after uv finished
-            and given in the SubprocessFailure, so the caller can inspect it
+    runner: Runner
+    timings: Timings
 
-    Returns:
-        Command stdout if capture_stdout=True, otherwise an empty string
+    def __call__(
+        self,
+        *args: str,
+        env: Mapping[str, str],
+        stdin: str | None = None,
+        capture_stdout: bool = False,
+        capture_stderr: bool = False,
+    ) -> str:
+        """
+        Execute uv
 
-    Raises:
-        SubprocessFailure: If uv fails
-    """
-    cmd = ("uv", *args)
-    show_cmd(cmd)
-    stdout: int = constants.STDERR_FD
-    if capture_stdout:
-        stdout = subprocess.PIPE
-    stderr: int | None = None
-    if capture_stderr:
-        stderr = subprocess.PIPE
-    with needs_command("uv", env):
-        result = subprocess.run(
-            cmd,
-            env=dict(env),
-            input=stdin,
-            stdout=stdout,
-            stderr=stderr,
-            text=True,
-            check=False,
+        Args:
+            *args: UV command arguments
+            env: Complete environment of the uv process
+            stdin: Text given to uv on stdin
+            capture_stdout: If True, capture and return stdout, otherwise write
+                to stderr
+            capture_stderr: If True, capture stderr, it is still shown after uv
+                finished and given in the SubprocessFailure, so the caller can
+                inspect it
+
+        Returns:
+            Command stdout if capture_stdout=True, otherwise an empty string
+
+        Raises:
+            SubprocessFailure: If uv fails
+        """
+        result = execute(
+            ("uv", *args),
+            self.runner,
+            self.timings,
+            env=env,
+            stdin=stdin,
+            stdout=subprocess.PIPE if capture_stdout else constants.STDERR_FD,
+            stderr=subprocess.PIPE if capture_stderr else None,
         )
-    if capture_stderr:
-        click.echo(result.stderr, err=True, nl=False)
-    if result.returncode != 0:
-        raise SubprocessFailure(
-            subprocess.CalledProcessError(
-                result.returncode, cmd, result.stdout, result.stderr
-            )
-        )
-    return result.stdout or ""
+        return result.stdout or ""

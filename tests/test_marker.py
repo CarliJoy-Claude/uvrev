@@ -1,10 +1,12 @@
 """The marker of an unprotected environment"""
 
+from __future__ import annotations
+
 import os
 import signal
 import stat
 import time
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -17,6 +19,9 @@ from uvrev.marker import (
     wait_for_clock,
     write_marker,
 )
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 @pytest.fixture
@@ -50,7 +55,6 @@ class TestReadWrite:
         marker = read_marker(path)
 
         assert marker == Marker("undefined")
-        assert marker is not None
         assert not marker.is_defined
 
     def test_leftover_temporary_file(self, path: Path) -> None:
@@ -127,11 +131,8 @@ class TestUninterrupted:
         with uninterrupted():
             os.kill(os.getpid(), signal.SIGINT)
             os.kill(os.getpid(), signal.SIGTERM)
-            # give the signals time to arrive
+            # give the signals time to arrive: the test would end here
             time.sleep(0.05)
-            survived = True
-
-        assert survived
 
     def test_restored_afterwards(self) -> None:
         before = signal.getsignal(signal.SIGINT)
