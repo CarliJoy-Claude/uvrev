@@ -23,7 +23,7 @@ from uvrev.cli import cli
 from uvrev.commands import SubprocessRunner, TimingLog
 from uvrev.protection import unprotect_venv
 from uvrev.reporting import Services
-from uvrev.settings import Settings, load_settings
+from uvrev.settings import load_settings
 from uvrev.testing_helpers import writable_paths
 
 if TYPE_CHECKING:
@@ -375,7 +375,7 @@ def test_cache_and_refresh(
     # the venv of the tool is protected like the venvs of the environments
     assert writable_paths(directory / ".venv") == ()
     # --refresh must also replace a venv someone made writable and changed
-    unprotect_venv(directory / ".venv", Settings(), SubprocessRunner(), TimingLog())
+    unprotect_venv(directory / ".venv", SubprocessRunner(), TimingLog())
     marker = directory / ".venv" / "marker"
     marker.touch()
 

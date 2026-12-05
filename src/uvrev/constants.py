@@ -31,6 +31,10 @@ CREATED_MARKER_FILE: Final[str] = ".uvrev_created_successfully"
 VENV_LOCK_FILE: Final[str] = ".lock"
 # in the venv: its configuration, written by uv (e.g. the version of the interpreter)
 VENV_CONFIG_FILE: Final[str] = "pyvenv.cfg"
+# protection of a venv: chmod -R <mode> .venv
+CHMOD_COMMAND: Final[str] = "chmod"
+PROTECT_MODE: Final[str] = "a-w"
+UNPROTECT_MODE: Final[str] = "u+w"
 # files in the root of a protected venv that stay writable for the owner
 WRITABLE_VENV_FILES: Final[tuple[str, ...]] = (VENV_LOCK_FILE, VENV_CONFIG_FILE)
 # exists while the venv is unprotected by ``uvrev unprotect``, see repair.py
@@ -114,6 +118,9 @@ REMOVED_SETTINGS: Final[Mapping[str, str]] = MappingProxyType(
             f"python_versions_extra ({PYTHON_VERSIONS_EXTRA_ENV})"
         ),
         "verify_after_change": "run 'uvrev verify --fix' after a change instead",
+        "chmod_command": "the chmod on the PATH is used",
+        "protect_mode": "the venv is protected with 'chmod -R a-w'",
+        "unprotect_mode": "the venv is made writable with 'chmod -R u+w'",
     }
 )
 PYTHON_MINOR_VERSION: Final[re.Pattern[str]] = re.compile(r"\d+\.\d+")

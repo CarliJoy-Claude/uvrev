@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import stat
 import subprocess
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -12,7 +12,7 @@ from uvrev.commands import uv, uv_environ
 from uvrev.exceptions import ChmodNotFoundError, SubprocessFailure
 from uvrev.protection import protect, unprotect, writable_venv
 from uvrev.settings import Settings
-from uvrev.testing_helpers import writable_paths
+from uvrev.testing_helpers import FailingChmod, writable_paths
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -43,7 +43,12 @@ def fake_venv_project(project: UVRevProject, tmp_path: Path) -> UVRevProject:
     return project
 
 
-MISSING_CHMOD: Final[str] = "uvrev-test-missing-chmod"
+@pytest.fixture
+def no_chmod(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """chmod is not installed: the PATH is an empty folder"""
+    empty = tmp_path / "empty-path"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
 
 
 class TestProtect:
@@ -104,39 +109,25 @@ class TestProtect:
         assert mode(venv / "lib" / "module.py") == 0o640
         assert mode(venv / "bin" / "script") == 0o755
 
-    @pytest.mark.parametrize(
-        "settings", [Settings(protect_mode="go-w", unprotect_mode="g+w")]
-    )
-    def test_configured_modes(self, fake_venv_project: UVRevProject) -> None:
-        (fake_venv_project.venv_path / "lib" / "module.py").chmod(0o666)
-
-        protect(fake_venv_project)
-        assert mode(fake_venv_project.venv_path / "lib" / "module.py") == 0o644
-
-        unprotect(fake_venv_project)
-        assert mode(fake_venv_project.venv_path / "lib" / "module.py") == 0o664
-
-    @pytest.mark.parametrize("settings", [Settings(chmod_command=MISSING_CHMOD)])
+    @pytest.mark.usefixtures("no_chmod")
     def test_missing_venv(self, project: UVRevProject) -> None:
         """Nothing happens if the venv does not exist (yet), chmod is not needed"""
 
         protect(project)
         unprotect(project)
 
-    @pytest.mark.parametrize("settings", [Settings(protect_mode="bogus")])
-    def test_invalid_mode(self, fake_venv_project: UVRevProject) -> None:
-
-        with pytest.raises(SubprocessFailure, match=r"chmod -R bogus \.venv"):
+    @pytest.mark.parametrize("runner", [FailingChmod()])
+    def test_chmod_fails(self, fake_venv_project: UVRevProject) -> None:
+        with pytest.raises(SubprocessFailure, match=r"chmod -R a-w \.venv"):
             protect(fake_venv_project)
 
-    @pytest.mark.parametrize("settings", [Settings(chmod_command=MISSING_CHMOD)])
+    @pytest.mark.usefixtures("no_chmod")
     def test_chmod_missing(self, fake_venv_project: UVRevProject) -> None:
-
         with pytest.raises(ChmodNotFoundError) as exc_info:
             protect(fake_venv_project)
 
         message = exc_info.value.format_message()
-        assert f"'{MISSING_CHMOD}' command was not found" in message
+        assert "'chmod' command was not found" in message
         assert "protect = false" in message
         assert "UVREV_PROTECT=false" in message
 
@@ -194,9 +185,8 @@ class TestWritableVenv:
 
         assert mode(project.venv_path) == 0o555
 
-    @pytest.mark.parametrize(
-        "settings", [Settings(protect=False, chmod_command=MISSING_CHMOD)]
-    )
+    @pytest.mark.usefixtures("no_chmod")
+    @pytest.mark.parametrize("settings", [Settings(protect=False)])
     def test_protection_disabled(self, fake_venv_project: UVRevProject) -> None:
         """Without protection nothing is changed, chmod is not needed"""
 
@@ -243,20 +233,6 @@ class TestCli:
 
         assert result.exit_code == 0
         assert "The next change of the environment repairs it again." in result.output
-
-    def test_chmod_missing(
-        self,
-        invoke: Invoker,
-        synced_project: UVRevProject,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        monkeypatch.setenv("UVREV_CHMOD_COMMAND", MISSING_CHMOD)
-
-        result = invoke("sync")
-
-        assert result.exit_code == 1
-        assert f"'{MISSING_CHMOD}' command was not found" in result.output
-        assert "UVREV_PROTECT=false" in result.output
 
     def test_run_syncs_first(
         self, invoke: Invoker, sample_project: UVRevProject

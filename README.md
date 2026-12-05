@@ -99,9 +99,9 @@ No file can be added, removed or renamed.
 
 uv hardlinks the installed files from its cache, so `chmod` also changes the permissions of
 these files in the uv cache, and with that in other environments using the same files.
-If that is a problem, disable the protection or use other modes (see [Settings](#settings)).
+If that is a problem, disable the protection (see [Settings](#settings)).
 
-The protection needs the `chmod` command. If it is missing, uvrev stops with an error
+The protection needs the `chmod` command on the `PATH`. If it is missing, uvrev stops with an error
 explaining how to disable the protection.
 
 ### Hotfixes: `unprotect` and `protect`
@@ -194,12 +194,6 @@ e.g. `~/.config/uvrev/config.toml` on Linux (`uvrev settings` shows the exact lo
 [uvrev]
 # Make the .venv read-only, so it can only be changed by uvrev
 protect = true
-# Command used to change the permissions (name or path)
-chmod_command = "chmod"
-# Mode for `chmod -R <mode> .venv` to protect the .venv
-protect_mode = "a-w"
-# Mode for `chmod -R <mode> .venv` to make the .venv writable again
-unprotect_mode = "u+w"
 # Compile bytecode on install, a protected .venv can not cache it later
 compile_bytecode = true
 # Python versions (major.minor) the environments are resolved for as well,
@@ -212,7 +206,8 @@ Each setting can be overridden by an environment variable, e.g. `UVREV_PROTECT=f
 or `UVREV_PYTHON_VERSIONS_EXTRA=3.13:3.14` (`3.13,3.14` works as well).
 
 A removed setting that is still set is ignored with a warning that names its replacement:
-`python_versions_supported` was replaced by `python_versions_extra` in 0.8.
+`python_versions_supported` was replaced by `python_versions_extra` in 0.8,
+`verify_after_change`, `chmod_command`, `protect_mode` and `unprotect_mode` were removed later.
 
 ### Folders
 

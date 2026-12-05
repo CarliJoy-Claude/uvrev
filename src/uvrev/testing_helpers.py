@@ -12,16 +12,17 @@ https://docs.pytest.org/en/stable/explanation/pythonpath.html).
 """
 
 import json
+import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Final, Protocol
+from typing import Any, Final, Protocol, override
 
 from click.testing import CliRunner, Result
 from packaging.utils import NormalizedName
 
 from . import cli, constants
-from .commands import git
+from .commands import SubprocessRunner, git
 from .reporting import Services
 from .settings import load_settings
 from .types import UVRevProject
@@ -54,6 +55,27 @@ class Invoker(Protocol):
     """Runs the cli with the given arguments (the fixture ``invoke``)"""
 
     def __call__(self, *args: str) -> Result: ...
+
+
+class FailingChmod(SubprocessRunner):
+    """Starts the processes, but chmod fails (e.g. a file system that refuses it)"""
+
+    @override
+    def __call__(
+        self,
+        cmd: tuple[str, ...],
+        *,
+        cwd: Path | None,
+        env: Mapping[str, str] | None,
+        stdin: str | None,
+        stdout: int | None,
+        stderr: int | None,
+    ) -> subprocess.CompletedProcess[str]:
+        if cmd[0] == constants.CHMOD_COMMAND:
+            return subprocess.CompletedProcess(cmd, 1, "", "")
+        return super().__call__(
+            cmd, cwd=cwd, env=env, stdin=stdin, stdout=stdout, stderr=stderr
+        )
 
 
 def invoke_cli(*args: str) -> Result:

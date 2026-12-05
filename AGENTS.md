@@ -128,8 +128,8 @@ project folder. Environments are uv projects with `[tool.uv] package = false`.
     `CliRunner().invoke(cli, args, obj=Services(...))`,
   - logic that only computes something is a pure function, tested directly
     (e.g. `uv_environ()` instead of intercepting `subprocess.run`),
-  - prefer settings or other explicit state over faking (e.g.
-    `Settings(chmod_command="missing")` to test a missing `chmod`).
+  - prefer settings or other explicit state over faking (e.g. a
+    `PATH` without `chmod`, or the runner `FailingChmod` of `testing_helpers`).
   `monkeypatch.setenv` / `delenv` for environment variables is fine.
 - Tests must never read the settings of the user running them:
   `isolate_settings` in `tests/conftest.py` sets `XDG_CONFIG_HOME`
@@ -181,8 +181,8 @@ project folder. Environments are uv projects with `[tool.uv] package = false`.
   ([uv#22979](https://github.com/astral-sh/uv/issues/22979)). Reinstalling alone
   links the changed file again: remove the package from the cache first
   (`uv cache clean --force <pkg>`), then `uv sync --reinstall-package <pkg>`.
-- Protection: `chmod -R a-w .venv` / `chmod -R u+w .venv` (modes and command
-  are settings). GNU `chmod -R` does not follow symlinks found while traversing,
+- Protection: `chmod -R a-w .venv` / `chmod -R u+w .venv` (only `protect`
+  is a setting). GNU `chmod -R` does not follow symlinks found while traversing,
   so the python interpreter `.venv/bin/python` links to is safe. Through the
   hardlinks, the files in the uv cache get the same permissions.
 - A protected `.venv` must stay usable. uv locks a venv with `.venv/.lock`

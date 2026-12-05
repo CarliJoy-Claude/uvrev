@@ -60,17 +60,11 @@ class Settings:
     """Settings of uvrev
 
     >>> Settings(python_versions_extra=("3.14",))
-    Settings(protect=True, chmod_command='chmod', protect_mode='a-w', unprotect_mode='u+w', compile_bytecode=True, python_versions_extra=('3.14',), python_versions_supported='', verify_after_change='')
+    Settings(protect=True, compile_bytecode=True, python_versions_extra=('3.14',), python_versions_supported='', verify_after_change='', chmod_command='', protect_mode='', unprotect_mode='')
     """
 
     # Make the .venv read-only, so it can only be changed by uvrev
     protect: bool = True
-    # Command used to change the permissions (name or path)
-    chmod_command: str = "chmod"
-    # Mode for `chmod -R <mode> .venv` to protect the .venv
-    protect_mode: str = "a-w"
-    # Mode for `chmod -R <mode> .venv` to make the .venv writable again
-    unprotect_mode: str = "u+w"
     # Compile bytecode on install, a protected .venv can not cache it later
     compile_bytecode: bool = True
     # Python versions (major.minor) the environments are resolved for as well
@@ -80,6 +74,9 @@ class Settings:
     # removed, see constants.REMOVED_SETTINGS
     python_versions_supported: RemovedSetting = field(default_factory=RemovedSetting)
     verify_after_change: RemovedSetting = field(default_factory=RemovedSetting)
+    chmod_command: RemovedSetting = field(default_factory=RemovedSetting)
+    protect_mode: RemovedSetting = field(default_factory=RemovedSetting)
+    unprotect_mode: RemovedSetting = field(default_factory=RemovedSetting)
 
     def __post_init__(self) -> None:
         # frozen dataclass: bypass __setattr__ to store the split versions

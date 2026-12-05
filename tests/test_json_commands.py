@@ -17,8 +17,6 @@ from uvrev.testing_helpers import (
 )
 
 if TYPE_CHECKING:
-    import pytest
-
     from uvrev.testing_helpers import Invoker
     from uvrev.types import UVRevProject
     from uvrev.verify import VerifyResult
@@ -139,21 +137,6 @@ class TestProtect:
             "removed_files": [str(extra)],
             "regenerated": True,
         }
-
-    def test_failure(
-        self,
-        invoke: Invoker,
-        synced_project: UVRevProject,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        monkeypatch.setenv("UVREV_CHMOD_COMMAND", "uvrev-test-missing-chmod")
-
-        data = json_report(invoke("protect", "--json"), exit_code=1)
-
-        assert data["changed"] is False
-        assert data["protected"] is None
-        assert (data["state"], data["repair"]) == (None, None)
-        assert "command was not found" in data["error_message"]
 
 
 class TestVerify:

@@ -22,10 +22,8 @@ from .settings import Settings
 from .types import Runner, Timings, UVRevProject
 
 
-def chmod(
-    venv: Path, mode: str, command: str, runner: Runner, timings: Timings
-) -> None:
-    """Run `<command> -R <mode> <venv>` (nothing happens if the venv does not exist).
+def chmod(venv: Path, mode: str, runner: Runner, timings: Timings) -> None:
+    """Run `chmod -R <mode> <venv>` (nothing happens if the venv does not exist).
 
     chmod does not follow symlinks found while traversing, so e.g. the python
     interpreter the venv links to is not changed.
@@ -35,9 +33,14 @@ def chmod(
     """
     if not venv.is_dir():
         return
-    if shutil.which(command) is None:
-        raise ChmodNotFoundError(command, constants.config_file())
-    execute((command, "-R", mode, venv.name), runner, timings, cwd=venv.parent)
+    if shutil.which(constants.CHMOD_COMMAND) is None:
+        raise ChmodNotFoundError(constants.CHMOD_COMMAND, constants.config_file())
+    execute(
+        (constants.CHMOD_COMMAND, "-R", mode, venv.name),
+        runner,
+        timings,
+        cwd=venv.parent,
+    )
 
 
 def keep_writable(venv: Path) -> None:
@@ -58,23 +61,19 @@ def keep_writable(venv: Path) -> None:
             path.chmod(path.stat().st_mode | stat.S_IWUSR)
 
 
-def protect_venv(
-    venv: Path, settings: Settings, runner: Runner, timings: Timings
-) -> None:
+def protect_venv(venv: Path, runner: Runner, timings: Timings) -> None:
     """Remove write permissions, so the venv can not be changed by accident.
 
     Only the lock file of uv and the configuration of the venv stay writable for
     the owner, see ``keep_writable``.
     """
-    chmod(venv, settings.protect_mode, settings.chmod_command, runner, timings)
+    chmod(venv, constants.PROTECT_MODE, runner, timings)
     keep_writable(venv)
 
 
-def unprotect_venv(
-    venv: Path, settings: Settings, runner: Runner, timings: Timings
-) -> None:
+def unprotect_venv(venv: Path, runner: Runner, timings: Timings) -> None:
     """Make the venv writable again"""
-    chmod(venv, settings.unprotect_mode, settings.chmod_command, runner, timings)
+    chmod(venv, constants.UNPROTECT_MODE, runner, timings)
 
 
 @contextmanager
@@ -92,21 +91,21 @@ def writable(
     if not settings.protect:
         yield
         return
-    unprotect_venv(venv, settings, runner, timings)
+    unprotect_venv(venv, runner, timings)
     try:
         yield
     finally:
-        protect_venv(venv, settings, runner, timings)
+        protect_venv(venv, runner, timings)
 
 
 def protect(project: UVRevProject) -> None:
     """Remove write permissions from the venv of the project"""
-    protect_venv(project.venv_path, project.settings, project.runner, project.timings)
+    protect_venv(project.venv_path, project.runner, project.timings)
 
 
 def unprotect(project: UVRevProject) -> None:
     """Make the venv of the project writable again"""
-    unprotect_venv(project.venv_path, project.settings, project.runner, project.timings)
+    unprotect_venv(project.venv_path, project.runner, project.timings)
 
 
 def writable_venv(project: UVRevProject) -> AbstractContextManager[None]:

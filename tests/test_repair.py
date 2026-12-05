@@ -15,6 +15,7 @@ from uvrev.repair import RepairResult, mark_unprotected, repair
 from uvrev.settings import Settings
 from uvrev.testing_helpers import (
     SAMPLE,
+    FailingChmod,
     json_report,
     sample_module,
     uncommitted,
@@ -26,7 +27,6 @@ from uvrev.verify import Problem, find_problems, verify
 if TYPE_CHECKING:
     from uvrev.commands import TimingLog
     from uvrev.testing_helpers import Invoker
-    from uvrev.types import Runner
 
 
 def marked(project: UVRevProject) -> bool:
@@ -59,17 +59,14 @@ class TestUnprotect:
         assert writable_paths(unprotected.venv_path) != ()
 
     def test_chmod_fails(
-        self, synced_project: UVRevProject, runner: Runner, timings: TimingLog
+        self, synced_project: UVRevProject, timings: TimingLog
     ) -> None:
         """The mark is written first: the venv is repaired anyway"""
         broken = UVRevProject(
-            synced_project.project_path,
-            Settings(unprotect_mode="bogus"),
-            runner,
-            timings,
+            synced_project.project_path, Settings(), FailingChmod(), timings
         )
 
-        with pytest.raises(Exception, match="chmod"):
+        with pytest.raises(SubprocessFailure, match="chmod"):
             mark_unprotected(broken)
 
         assert marked(synced_project)

@@ -132,6 +132,37 @@ class TestMissingCommand:
         assert "The 'uv' command was not found" in result.stderr
         assert "Could not convert" not in result.stderr
 
+    def test_chmod(
+        self,
+        invoke: Invoker,
+        synced_project: UVRevProject,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        only_commands(tmp_path, monkeypatch, "git", "uv")
+
+        result = invoke("sync")
+
+        assert result.exit_code == 1
+        assert "'chmod' command was not found" in result.output
+        assert "UVREV_PROTECT=false" in result.output
+
+    def test_chmod_json(
+        self,
+        invoke: Invoker,
+        synced_project: UVRevProject,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        only_commands(tmp_path, monkeypatch, "git", "uv")
+
+        data = json_report(invoke("protect", "--json"), exit_code=1)
+
+        assert data["changed"] is False
+        assert data["protected"] is None
+        assert (data["state"], data["repair"]) == (None, None)
+        assert "command was not found" in data["error_message"]
+
     def test_git(
         self,
         invoke: Invoker,

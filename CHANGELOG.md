@@ -15,6 +15,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Removed
 
+- The settings `chmod_command`, `protect_mode` and `unprotect_mode` (a value that is still set is ignored
+  with a warning): the venv is protected with `chmod -R a-w` and made writable with `chmod -R u+w`,
+  with the `chmod` on the `PATH`. `protect` still disables the protection.
 - `--verify`/`--no-verify` of `add`, `remove`, `sync`, `upgrade`, `upgrade-python` and `restore`, and
   the setting `verify_after_change` (a value that is still set is ignored with a warning): run
   `uvrev verify --fix` after the change instead. `verify` of the change report is always `null`.

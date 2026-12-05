@@ -28,10 +28,10 @@ class TestLoadSettings:
     def test_file(self, isolate_settings: Path) -> None:
         write(
             isolate_settings,
-            '[uvrev]\nprotect_mode = "go-w"\nunprotect_mode = "ug+w"\n',
+            "[uvrev]\nprotect = false\ncompile_bytecode = false\n",
         )
 
-        assert load_settings() == Settings(protect_mode="go-w", unprotect_mode="ug+w")
+        assert load_settings() == Settings(protect=False, compile_bytecode=False)
 
     def test_env_wins(
         self, isolate_settings: Path, monkeypatch: pytest.MonkeyPatch
@@ -134,14 +134,14 @@ class TestRemovedSetting:
 
 class TestCli:
     def test_show(self, invoke: Invoker, isolate_settings: Path) -> None:
-        write(isolate_settings, '[uvrev]\nprotect_mode = "go-w"\n')
+        write(isolate_settings, "[uvrev]\ncompile_bytecode = false\n")
 
         result = invoke("settings")
 
         assert result.exit_code == 0
         assert str(isolate_settings) in result.output
         assert "protect = true" in result.output
-        assert 'protect_mode = "go-w"' in result.output
+        assert "compile_bytecode = false" in result.output
         assert "python_versions_extra = []" in result.output
 
     def test_invalid(self, invoke: Invoker, isolate_settings: Path) -> None:
