@@ -27,9 +27,9 @@ from .report import (
     Option,
     Report,
 )
-from .revisions import changelog_of, get_last_revision_number
+from .revisions import get_last_revision_number
 from .settings import Settings, load_settings
-from .terminal import fatal_error, success, warning
+from .terminal import fatal_error, warning
 from .tool import ToolServices
 from .types import (
     ElapsedSeconds,
@@ -372,7 +372,7 @@ def verifier(project: UVRevProject, verify_after: bool | None) -> Verifier | Non
     return get_services(click.get_current_context()).verify if verify_after else None
 
 
-def report_outcome(outcome: Outcome, as_json: bool, dry_run: bool = False) -> None:
+def report_outcome(outcome: Outcome, as_json: bool) -> None:
     """Show what a command did to an environment.
 
     The problems left after verifying the venv are shown and the JSON report
@@ -381,13 +381,8 @@ def report_outcome(outcome: Outcome, as_json: bool, dry_run: bool = False) -> No
 
     If the venv could not be fixed, the report contains the change (which is
     done) with status "error" and the program exits with exit code 1.
-
-    In a dry run the changelog of the predicted change is shown instead.
     """
     ctx = click.get_current_context()
-    if dry_run:
-        click.echo(changelog_of(outcome.change), err=True)
-        success("Dry run: nothing was changed.")
     message = None
     if outcome.verified is not None:
         # stdout may contain the JSON report

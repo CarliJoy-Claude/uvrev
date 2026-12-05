@@ -592,7 +592,6 @@ class TestAddUpgradeAll:
         assert report["options"] == {
             "upgrade_all": True,
             "python": None,
-            "dry_run": False,
         }
         assert report["revision"] == 2
         assert report["changes"] == {
@@ -621,7 +620,6 @@ class TestAddUpgradeAll:
         assert report["options"] == {
             "upgrade_all": False,
             "python": None,
-            "dry_run": False,
         }
         assert report["changes"] == NO_CHANGES
         assert report["all_changed_dependencies"] == ["peppercorn"]
@@ -636,7 +634,6 @@ class TestAddUpgradeAll:
         assert report["options"] == {
             "upgrade_all": True,
             "python": None,
-            "dry_run": False,
         }
         assert report["revision"] == report["previous_revision"] == 1
 
@@ -818,7 +815,7 @@ class TestRemoveIgnoreMissing:
         assert "uv remove SampleProject\n" in result.stderr
         report = parse_report(result)
         assert report["arguments"] == ["SampleProject", "not-installed"]
-        assert report["options"] == {"ignore_missing": True, "dry_run": False}
+        assert report["options"] == {"ignore_missing": True}
         assert report["revision"] == 2
         assert report["dependency_changes"]["removed"] == ["sampleproject"]
 

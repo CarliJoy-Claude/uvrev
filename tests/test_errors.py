@@ -50,7 +50,6 @@ class TestUnknownEnvironment:
         assert report["options"] == {
             "upgrade_all": True,
             "python": None,
-            "dry_run": False,
         }
         assert report["revision"] is None
         # the environment does not exist: git is not asked for its revision

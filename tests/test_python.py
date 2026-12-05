@@ -385,7 +385,6 @@ class TestAddPython:
         assert report["options"] == {
             "upgrade_all": False,
             "python": current,
-            "dry_run": False,
         }
         assert report["python"] is None
         assert report["python_request"] is None
@@ -410,7 +409,6 @@ class TestAddPython:
         assert report["options"] == {
             "upgrade_all": False,
             "python": new,
-            "dry_run": False,
         }
         assert report["python"] == {"old": old_python, "new": python_version(project)}
         assert report["all_changed_dependencies"] == ["peppercorn"]
@@ -453,7 +451,7 @@ class TestUpgradeWithPython:
         pin = result.stderr.index(f"uv python pin {current}")
         assert pin < result.stderr.index("uv sync --upgrade")
         report: dict[str, Any] = json_report(result)
-        assert report["options"] == {"python": current, "dry_run": False}
+        assert report["options"] == {"python": current}
         assert report["changes"]["updated"] == ["peppercorn", "sampleproject"]
         assert report["python"] is None
         assert report["python_request"] is None
@@ -473,21 +471,6 @@ class TestUpgradeWithPython:
         assert report["python_request"]["new"] == exact
         subject = last_commit_message(upgradeable_project).splitlines()[0]
         assert subject == f"(rev 2) Upgraded: peppercorn; Pinned Python {exact}"
-
-    def test_dry_run(self, upgradeable_project: UVRevProject, invoke: Invoker) -> None:
-        current = pinned(upgradeable_project)
-        exact = python_version(upgradeable_project)
-
-        result = invoke("upgrade", "--python", exact, "--dry-run", "--json")
-
-        report = json_report(result)
-        assert report["options"] == {"python": exact, "dry_run": True}
-        assert report["python_request"] == {"old": current, "new": exact}
-        assert report["changes"]["updated"] == ["peppercorn", "sampleproject"]
-        assert report["revision"] == report["previous_revision"] == 1
-        # nothing was changed
-        assert pinned(upgradeable_project) == current
-        assert uncommitted(upgradeable_project) == ""
 
     def test_invalid_request(
         self, upgradeable_project: UVRevProject, invoke: Invoker
@@ -574,22 +557,6 @@ class TestInterpreterPath:
         assert report["python"] is None
         assert pinned(project) == str(interpreter)
         assert python_version(project) == exact
-
-    def test_relative_path_dry_run(
-        self, project: UVRevProject, monkeypatch: pytest.MonkeyPatch, invoke: Invoker
-    ) -> None:
-        """The dry run happens in a temporary folder, the path is still found"""
-        interpreter = real_interpreter(project)
-        current = pinned(project)
-        monkeypatch.chdir(interpreter.parent.parent)
-        relative = f"{interpreter.parent.name}/{interpreter.name}"
-
-        result = invoke("upgrade", "--python", relative, "--dry-run", "--json")
-
-        report = json_report(result)
-        assert report["options"] == {"python": str(interpreter), "dry_run": True}
-        assert report["python_request"] == {"old": current, "new": str(interpreter)}
-        assert pinned(project) == current
 
     def test_add_with_path(self, project: UVRevProject, invoke: Invoker) -> None:
         interpreter = real_interpreter(project)

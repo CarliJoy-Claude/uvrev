@@ -182,24 +182,3 @@ def python_message(
         return f"Pinned Python {request}"
     action = "Upgraded" if new_version > old_version else "Downgraded"
     return f"{action} Python: {old_version} → {new_version} (pinned {request})"
-
-
-def preview_python(project: UVRevProject, scratch: UVRevProject) -> str:
-    """The exact Python version the environment would get, as lock file content.
-
-    Only predicted if the pinned version changed and uv finds an interpreter
-    for it. Otherwise the recorded version is kept: a newer patch version or an
-    interpreter uv would download is only seen by the real command.
-    """
-    recorded = (
-        project.python_lock_path.read_text()
-        if project.python_lock_path.exists()
-        else ""
-    )
-    if python_request(project) == python_request(scratch):
-        return recorded
-    try:
-        python = uv("python", "find", project=scratch, capture_output=True).strip()
-    except SubprocessFailure:
-        return recorded
-    return f"{interpreter_version(Path(python), scratch)}\n"

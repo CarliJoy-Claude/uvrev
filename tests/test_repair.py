@@ -512,20 +512,6 @@ class TestCli:
 
         assert report["repair"] is None
 
-    def test_dry_run_does_not_repair(
-        self, invoke: Invoker, synced_project: UVRevProject
-    ) -> None:
-        invoke("unprotect")
-        mark = marker(synced_project)
-        sample_module(synced_project).write_text("print('hotfix')")
-
-        result = invoke("add", "six", "--dry-run", "--json")
-
-        assert result.exit_code == 0, result.output
-        assert json_report(result)["repair"] is None
-        assert "hotfix" in sample_module(synced_project).read_text()
-        assert marker(synced_project) == mark
-
     def test_run_keeps_hotfix(
         self, invoke: Invoker, synced_project: UVRevProject
     ) -> None:

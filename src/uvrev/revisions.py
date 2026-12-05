@@ -20,7 +20,7 @@ from . import constants
 from .commands import git
 from .differ import Diff, create_changelog
 from .exceptions import RevisionNotFoundError, SubprocessFailure
-from .interpreter import preview_python, update_python_lock
+from .interpreter import update_python_lock
 from .parser import (
     parse_pyproject_deps,
     parse_python_lock,
@@ -232,22 +232,6 @@ def create_revision(
     return change
 
 
-def preview_change(project: UVRevProject, scratch: UVRevProject) -> RevisionChange:
-    """What a command would change, from the scratch copy it was applied to.
-
-    No revision is created, so ``revision`` equals ``previous_revision``.
-    """
-    last_rev = get_last_revision_number(project)
-    old = committed_state(project)
-    new = {
-        **current_state(scratch),
-        constants.PYTHON_VERSION_LOCK_FILE: preview_python(project, scratch),
-    }
-    if is_same_state(old, new):
-        return RevisionChange(last_rev, last_rev)
-    return state_change(old, new, last_rev, last_rev)
-
-
 @contextlib.contextmanager
 def reset_on_failure(project: UVRevProject) -> Generator[None]:
     """Reset the files to the last revision, if a command fails.
@@ -270,7 +254,7 @@ def remove_others(project: UVRevProject, names: tuple[str, ...]) -> None:
     """Remove the files of the environment that are not in a revision.
 
     Args:
-        project: The project, or its scratch copy in a dry run.
+        project: The project.
         names: The files the revision has (see ``committed_files``).
     """
     for path in project.source_paths:
@@ -278,10 +262,8 @@ def remove_others(project: UVRevProject, names: tuple[str, ...]) -> None:
             path.unlink(missing_ok=True)
 
 
-def restore_files(
-    project: UVRevProject, target: UVRevProject, revision: Revision
-) -> None:
-    """Write the files of a revision of the project into the target.
+def restore_files(project: UVRevProject, revision: Revision) -> None:
+    """Write the files of a revision into the project.
 
     Files the revision does not have are removed.
 
@@ -290,7 +272,6 @@ def restore_files(
 
     Args:
         project: Project with the revisions.
-        target: The project itself, or its scratch copy in a dry run.
         revision: Revision to take the files from.
 
     Raises:
@@ -306,9 +287,9 @@ def restore_files(
         content = git(
             "show", f"{tag_name}:{name}", project=project, capture_output=True
         )
-        target.project_path.joinpath(name).write_text(content)
+        project.project_path.joinpath(name).write_text(content)
     # e.g. .python-version, which revisions of old environments do not have
-    remove_others(target, names)
+    remove_others(project, names)
 
 
 def show_history(project: UVRevProject) -> str:

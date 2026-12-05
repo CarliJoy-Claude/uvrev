@@ -86,8 +86,7 @@ project folder. Environments are uv projects with `[tool.uv] package = false`.
 - A command that changes the files of an environment is planned as data:
   a pure `plan_*()` function in `operations.py` returns a `Change` (the uv
   calls, the message of the revision), `apply_change()` runs it and returns
-  an `Outcome`. This also gives the command `--dry-run`: the change runs in a
-  scratch copy, translated by `dry_run_call()` (`--no-sync`, `uv lock`).
+  an `Outcome`.
   The cli shows the `Outcome` with `report_outcome()`.
   `sync` does not change the files, so `sync_packages()` is its own function.
 - All constants live in `constants.py`, also if only one module uses them.
@@ -260,7 +259,7 @@ project folder. Environments are uv projects with `[tool.uv] package = false`.
   (`pinned_minor_version()`: a version request directly, else
   `uv python find --show-version`, which never downloads) and the setting
   `python_versions_extra`, to prepare an upgrade of Python.
-- uv runs in the folder of the environment (a dry run in a temporary copy), not
+- uv runs in the folder of the environment, not
   in the working directory of the user: paths given by the user must be made
   absolute first (`absolute_python_request()`, a click callback in `options.py`).
   `uv python pin` accepts a wrong path, only the following uv command fails.

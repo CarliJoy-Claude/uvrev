@@ -89,12 +89,6 @@ def writable_paths(venv: Path) -> tuple[Path, ...]:
     )
 
 
-def permissions(venv: Path) -> dict[Path, int]:
-    """The mode of all files and folders of a venv (links are skipped)"""
-    paths = (venv, *venv.rglob("*")) if venv.is_dir() else ()
-    return {path: path.lstat().st_mode for path in paths if not path.is_symlink()}
-
-
 def sample_module(project: UVRevProject) -> Path:
     """A file of sampleproject in the venv of the project"""
     return project.site_packages[0] / "sample" / "simple.py"

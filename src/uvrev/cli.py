@@ -31,7 +31,6 @@ from .operations import (
     sync_packages,
 )
 from .options import (
-    dry_run_option,
     env_option,
     get_base_dir,
     json_option,
@@ -219,7 +218,7 @@ def env_list() -> None:
 
 @cli.command(
     error_report=change_error_report,
-    report_options=("upgrade_all", "python", "dry_run"),
+    report_options=("upgrade_all", "python"),
 )
 @click.argument("packages", nargs=-1, required=True)
 @click.option(
@@ -236,7 +235,6 @@ def env_list() -> None:
     "cpython-3.14 or the path of an interpreter like /usr/bin/python3.14), "
     "pinned before the packages are added",
 )
-@dry_run_option
 @env_option
 @json_option
 @verify_option
@@ -245,7 +243,6 @@ def add(
     packages: tuple[str, ...],
     upgrade_all: bool,
     python: str | None,
-    dry_run: bool,
     as_json: bool,
     verify_after: bool | None,
 ) -> None:
@@ -257,18 +254,15 @@ def add(
         uvrev add --upgrade-all pandas    # Add pandas and upgrade everything
         uvrev add --python 3.14 pandas    # Add pandas and switch to Python 3.14
         uvrev add --python /usr/bin/python3.14 pandas    # ... to this interpreter
-        uvrev add --dry-run pandas        # Show what adding pandas would change
     """
     change = plan_add(packages, upgrade_all, python)
-    outcome = apply_change(project, change, dry_run, verifier(project, verify_after))
-    report_outcome(outcome, as_json, dry_run)
+    outcome = apply_change(project, change, verifier(project, verify_after))
+    report_outcome(outcome, as_json)
     if outcome.change.created:
         success(f"Created revision {outcome.change.revision}")
 
 
-@cli.command(
-    error_report=change_error_report, report_options=("ignore_missing", "dry_run")
-)
+@cli.command(error_report=change_error_report, report_options=("ignore_missing",))
 @click.argument("packages", nargs=-1, required=True)
 @click.option(
     "--ignore-missing",
@@ -276,7 +270,6 @@ def add(
     default=False,
     help="Skip packages that are no dependencies instead of failing",
 )
-@dry_run_option
 @env_option
 @json_option
 @verify_option
@@ -284,7 +277,6 @@ def remove(
     project: UVRevProject,
     packages: tuple[str, ...],
     ignore_missing: bool,
-    dry_run: bool,
     as_json: bool,
     verify_after: bool | None,
 ) -> None:
@@ -300,10 +292,8 @@ def remove(
         if missing:
             warning(f"Not a dependency, skipped: {', '.join(missing)}")
     change = plan_remove(packages)
-    outcome = apply_change(project, change, dry_run, verifier(project, verify_after))
-    report_outcome(outcome, as_json, dry_run)
-    if dry_run:
-        return
+    outcome = apply_change(project, change, verifier(project, verify_after))
+    report_outcome(outcome, as_json)
     if outcome.change.created:
         success(
             f"Removed {' '.join(packages)}. Created revision {outcome.change.revision}."
@@ -339,7 +329,7 @@ def sync(
     success("Sync complete.")
 
 
-@cli.command(error_report=change_error_report, report_options=("python", "dry_run"))
+@cli.command(error_report=change_error_report, report_options=("python",))
 @click.argument("packages", nargs=-1)
 @click.option(
     "--python",
@@ -349,7 +339,6 @@ def sync(
     "cpython-3.14 or the path of an interpreter like /usr/bin/python3.14), "
     "pinned before the packages are upgraded",
 )
-@dry_run_option
 @env_option
 @json_option
 @verify_option
@@ -357,7 +346,6 @@ def upgrade(
     project: UVRevProject,
     packages: tuple[str, ...],
     python: str | None,
-    dry_run: bool,
     as_json: bool,
     verify_after: bool | None,
 ) -> None:
@@ -371,10 +359,8 @@ def upgrade(
         uvrev upgrade --python /usr/bin/python3.14    # ... to this interpreter
     """
     change = plan_upgrade(packages, python)
-    outcome = apply_change(project, change, dry_run, verifier(project, verify_after))
-    report_outcome(outcome, as_json, dry_run)
-    if dry_run:
-        return
+    outcome = apply_change(project, change, verifier(project, verify_after))
+    report_outcome(outcome, as_json)
     revision = outcome.change.revision
     if not outcome.change.created:
         success("Everything is already up to date.")
@@ -384,18 +370,14 @@ def upgrade(
         success(f"Upgraded all packages, created revision {revision}")
 
 
-@cli.command(
-    "upgrade-python", error_report=change_error_report, report_options=("dry_run",)
-)
+@cli.command("upgrade-python", error_report=change_error_report)
 @click.argument("request", metavar="REQUEST", callback=python_request_callback)
-@dry_run_option
 @env_option
 @json_option
 @verify_option
 def upgrade_python_cmd(
     project: UVRevProject,
     request: str,
-    dry_run: bool,
     as_json: bool,
     verify_after: bool | None,
 ) -> None:
@@ -417,10 +399,8 @@ def upgrade_python_cmd(
         uvrev upgrade-python /usr/bin/python3.14    # path of an interpreter
     """
     change = plan_upgrade_python(request)
-    outcome = apply_change(project, change, dry_run, verifier(project, verify_after))
-    report_outcome(outcome, as_json, dry_run)
-    if dry_run:
-        return
+    outcome = apply_change(project, change, verifier(project, verify_after))
+    report_outcome(outcome, as_json)
     if not outcome.change.created:
         success(f"Python {request} is already used.")
     else:
@@ -451,16 +431,14 @@ def history(project: UVRevProject) -> None:
     click.echo(output)
 
 
-@cli.command(error_report=change_error_report, report_options=("dry_run",))
+@cli.command(error_report=change_error_report)
 @click.argument("revision", type=int)
-@dry_run_option
 @env_option
 @json_option
 @verify_option
 def restore(
     project: UVRevProject,
     revision: Revision,
-    dry_run: bool,
     as_json: bool,
     verify_after: bool | None,
 ) -> None:
@@ -469,13 +447,11 @@ def restore(
     \b
     Examples:
         uvrev restore 3
-        uvrev restore --dry-run 3    # Show what restoring revision 3 would change
     """
     change = plan_restore(revision)
-    outcome = apply_change(project, change, dry_run, verifier(project, verify_after))
-    report_outcome(outcome, as_json, dry_run)
-    if not dry_run:
-        success(f"Restored to revision {revision}")
+    outcome = apply_change(project, change, verifier(project, verify_after))
+    report_outcome(outcome, as_json)
+    success(f"Restored to revision {revision}")
 
 
 @cli.command()

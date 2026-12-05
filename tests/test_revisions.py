@@ -26,7 +26,7 @@ def test_restore_removes_files_not_in_revision(sample_project: UVRevProject) -> 
     without_pin(sample_project)
     git("checkout", "rev_0", "--", ".python-version", project=sample_project)
 
-    restore_files(sample_project, sample_project, Revision(99))
+    restore_files(sample_project, Revision(99))
 
     assert not sample_project.python_version_path.exists()
     assert sample_project.pyproject_path.exists()

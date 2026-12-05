@@ -2,8 +2,8 @@
 restore and sync.
 
 A change of the files is planned as data (``Change``, built by the ``plan_*``
-functions) and run by ``apply_change``, so all changes behave the same and can
-be shown as a dry run. ``sync_packages`` only brings the venv in line with the
+functions) and run by ``apply_change``, so all changes behave the same.
+``sync_packages`` only brings the venv in line with the
 files.
 
 The functions take a ``UVRevProject`` and return what happened (``Outcome``).
@@ -12,13 +12,10 @@ They do not print reports or parse options (``cli.py``). Revisions are in
 ``repair.py``.
 """
 
-import contextlib
 import shutil
-import tempfile
-from collections.abc import Generator, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from importlib.metadata import distributions
-from pathlib import Path
 
 from packaging.utils import NormalizedName, canonicalize_name
 from packaging.version import Version
@@ -41,7 +38,6 @@ from .revisions import (
     create_revision,
     get_last_revision_number,
     no_change,
-    preview_change,
     reset_on_failure,
     restore_files,
 )
@@ -72,7 +68,7 @@ class Change:
     It only describes the change, ``apply_change`` runs it.
     """
 
-    # uv commands as they run for real (a dry run translates them)
+    # uv commands
     uv_calls: tuple[UvCall, ...] = ()
     # message of the revision, empty if the change only pins Python
     message: str = ""
@@ -197,45 +193,7 @@ def plan_restore(revision: Revision) -> Change:
     )
 
 
-def dry_run_call(call: UvCall) -> UvCall:
-    """The uv call of a dry run: it only changes the files, never the venv.
-
-    >>> dry_run_call(("add", "--raw", "six>=0"))
-    ('add', '--no-sync', '--raw', 'six>=0')
-    >>> dry_run_call(("remove", "six"))
-    ('remove', '--no-sync', 'six')
-    >>> dry_run_call(("sync", "--upgrade"))
-    ('lock', '--upgrade')
-    >>> dry_run_call(("sync", "--locked"))
-    ('lock', '--check')
-    """
-    command, *args = call
-    if command == "sync":
-        # uv lock has no --locked, --check fails as well if uv.lock is outdated
-        return ("lock", *("--check" if arg == "--locked" else arg for arg in args))
-    return (command, "--no-sync", *args)
-
-
-@contextlib.contextmanager
-def scratch_copy(project: UVRevProject) -> Generator[UVRevProject]:
-    """A temporary copy of the files of an environment, for dry runs.
-
-    It has no venv and no git repository, so uv can resolve changes in it
-    (without syncing) while the environment stays untouched.
-    """
-    with tempfile.TemporaryDirectory(prefix="uvrev-dry-run-") as directory:
-        for path in project.source_paths:
-            if path.exists():
-                shutil.copy2(path, directory)
-        # the same runner and timings: the commands of a dry run are timed too
-        yield UVRevProject(
-            Path(directory), project.settings, project.runner, project.timings
-        )
-
-
-def run_steps(
-    project: UVRevProject, target: UVRevProject, change: Change, dry_run: bool
-) -> None:
+def run_steps(project: UVRevProject, change: Change) -> None:
     """Run the steps of a change. All changes run the same, so they behave the same:
 
     1. The files of a revision are restored (if asked for).
@@ -249,28 +207,16 @@ def run_steps(
 
     Args:
         project: Project to change.
-        target: Where the steps run: the project itself, or its scratch copy
-            in a dry run.
         change: The planned change.
-        dry_run: Only the files may be changed, see ``dry_run_call``.
     """
     if change.restore_from is not None:
-        restore_files(project, target, change.restore_from)
+        restore_files(project, change.restore_from)
     if change.python is not None:
-        uv("python", "pin", change.python, project=target)
+        uv("python", "pin", change.python, project=project)
     if change.restore_from is None:
-        update_environments(target)
+        update_environments(project)
     for call in change.uv_calls:
-        uv(*(dry_run_call(call) if dry_run else call), project=target)
-
-
-def preview(project: UVRevProject, change: Change) -> RevisionChange:
-    """What a change would do: it runs in a scratch copy of the environment"""
-    if change.is_empty:
-        return no_change(project)
-    with scratch_copy(project) as scratch:
-        run_steps(project, scratch, change, dry_run=True)
-        return preview_change(project, scratch)
+        uv(*call, project=project)
 
 
 def commit(project: UVRevProject, change: Change) -> RevisionChange:
@@ -282,7 +228,7 @@ def commit(project: UVRevProject, change: Change) -> RevisionChange:
         return no_change(project)
     before = (python_request(project), get_python_version(project))
     with reset_on_failure(project), writable_venv(project):
-        run_steps(project, project, change, dry_run=False)
+        run_steps(project, change)
     after = (python_request(project), get_python_version(project))
     parts = (change.message, python_message(change.python, before, after))
     # a change that only pins Python has no message of its own
@@ -293,7 +239,6 @@ def commit(project: UVRevProject, change: Change) -> RevisionChange:
 def apply_change(
     project: UVRevProject,
     change: Change,
-    dry_run: bool = False,
     verify: Verifier | None = None,
 ) -> Outcome:
     """Apply a planned change to the environment and create a revision.
@@ -304,16 +249,11 @@ def apply_change(
     Args:
         project: Project to change.
         change: The planned change, see the ``plan_*`` functions.
-        dry_run: Only predict the change in a scratch copy: the environment is
-            not touched, so nothing is repaired or verified and no revision is
-            created.
         verify: Verifies and fixes the venv afterwards, None to skip.
 
     Returns:
         What was done.
     """
-    if dry_run:
-        return Outcome(preview(project, change))
     repaired = repair(project)
     revision_change = commit(project, change)
     return Outcome(revision_change, repaired, verify(project, True) if verify else None)

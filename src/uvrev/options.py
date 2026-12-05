@@ -154,18 +154,6 @@ def verify_option[F: Callable[..., Any]](f: F) -> F:
     )(f)
 
 
-def dry_run_option[F: Callable[..., Any]](f: F) -> F:
-    """Reusable option decorator to only report what a command would change"""
-
-    return click.option(
-        "--dry-run",
-        is_flag=True,
-        default=False,
-        help="Only report what would change: the environment, its files and "
-        "its revisions are not touched",
-    )(f)
-
-
 def python_request_callback(
     ctx: click.Context | None, _param: click.Parameter | None, value: str | None
 ) -> str | None:

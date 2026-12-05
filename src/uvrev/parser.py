@@ -228,7 +228,7 @@ def parse_python_lock(content: str) -> Mapping[NormalizedName, Version]:
 def absolute_python_request(request: str, cwd: Path) -> str:
     """Make a Python request that is a path absolute.
 
-    uv runs in the folder of the environment (a dry run in a temporary copy),
+    uv runs in the folder of the environment,
     so a relative path of an interpreter would be searched there instead of
     where the user is. Symlinks are kept: the path is not resolved here (the
     interpreter a launcher starts is pinned instead, see
