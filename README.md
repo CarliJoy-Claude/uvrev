@@ -113,21 +113,20 @@ uvrev unprotect   # make the .venv writable for a hotfix
 uvrev protect     # repair the .venv and make it read-only again
 ```
 
-`uvrev unprotect` is made for hotfixes: it is fast, as nothing is checked, and it can not be
-interrupted with Ctrl+C. It marks the environment with the file `.unprotected`,
-which contains the time when the `.venv` became writable.
+`uvrev unprotect` is made for hotfixes: it is fast, as nothing is checked.
+It marks the environment with the file `.unprotected` (before the `.venv` is made writable,
+so an interrupted `uvrev unprotect` is repaired as well).
 
 The mark is the reason for a **repair**. It is done by `uvrev protect`, and by every command that changes
 the environment (`add`, `remove`, `sync`, `upgrade`, `upgrade-python`, `restore`) before it does its work.
+It compares every file with the hash recorded by its package, like `uvrev verify --fix`.
 Afterwards the `.venv` is valid again: it only contains the files of the packages locked in `uv.lock`,
 with the content of their wheels, and the files of the virtual environment itself as uv creates them.
 
-- Packages with files changed since `unprotect` are removed from the uv cache and reinstalled.
-  A file counts as changed if its ctime is later than the time in `.unprotected`.
-  The ctime can not be set back by a user, unlike the modification time.
+- Packages with changed files are removed from the uv cache and reinstalled.
 - Files that no package installed are removed, in the whole `.venv`.
-- If a file of the virtual environment itself (the `python` links, the `activate` scripts,
-  `_virtualenv.py`/`.pth`) was changed or is missing, they are created again in place with
+- The files of the virtual environment itself (the `python` links, the `activate` scripts,
+  `_virtualenv.py`/`.pth`) can not be checked, so they are created again in place with
   `uv venv --allow-existing`. Like `uv sync`, uv chooses the interpreter by `.python-version`.
   Files of this kind that uv does not create (e.g. an added `bin/python3.99`) are removed.
   `pyvenv.cfg` is written by uv and stays writable: changes of it are fine, a missing one is created again.
@@ -139,12 +138,7 @@ with the content of their wheels, and the files of the virtual environment itsel
 
 The `.venv` and the uv cache are kept, so running processes are not disturbed more than necessary.
 `uvrev run` does **not** repair and does not sync an unprotected environment: it runs with the hotfix.
-`uvrev unprotect` for an environment that is unprotected already does nothing, the time is kept.
-
-If `uvrev unprotect` did not finish (e.g. it was killed) or `.unprotected` was changed, there is no time
-that can be trusted. `uvrev unprotect` still makes the `.venv` writable and warns. The repair then
-compares every file with the hash recorded by its package, like `uvrev verify --fix`, which is slower,
-and always creates the files of the virtual environment itself again.
+`uvrev unprotect` for an environment that is unprotected already only makes the `.venv` writable again.
 
 If the repair fails (e.g. there is no interpreter for `.python-version` and it can not be
 downloaded), the environment stays marked.
@@ -154,8 +148,6 @@ What the repair can not do:
 - Other environments: uvrev is made for one environment. With several, a changed file of a shared package
   is changed in the others as well, where nobody knows about it. `uvrev unprotect` warns about this.
   Run `uvrev verify --fix` for the others.
-- The time comes from the clock of the filesystem. If the system clock is set back while the environment
-  is unprotected, later changes can be missed. `uvrev verify --fix` does not depend on the time.
 
 ### Starting anew: `sync --clean`
 
@@ -336,7 +328,7 @@ uvrev add pandas numpy --json
 | `python` | `object \| null` | `old` and `new` exact version of the Python interpreter, if it changed. `null` if it did not change. |
 | `python_request` | `object \| null` | `old` and `new` pinned Python request (the content of `.python-version`, e.g. `3.14` or `/usr/bin/python3.14`), if it changed. `null` if it did not change. See [Python Version](#python-version). |
 | `environments` | `object \| null` | `old` and `new` markers of `tool.uv.environments` (arrays of strings), if they changed. `null` if they did not change. See [Supported Environments](#supported-environments). |
-| `repair` | `object \| null` | The repair of an environment that was unprotected with `uvrev unprotect`, done before the change: `mode` (`fast`: by the files changed since unprotecting, `full`: by the hash of every file), `packages` (the reinstalled packages), `removed_files` and `regenerated` (`true` if the files of the virtual environment itself were created again). `null` if the environment was not unprotected. See [Hotfixes](#hotfixes-unprotect-and-protect). |
+| `repair` | `object \| null` | The repair of an environment that was unprotected with `uvrev unprotect`, done before the change: `mode` (always `full`: by the hash of every file, uvrev 0.8 also had `fast`), `packages` (the reinstalled packages), `removed_files` and `regenerated` (`true` if the files of the virtual environment itself were created again). `null` if the environment was not unprotected. See [Hotfixes](#hotfixes-unprotect-and-protect). |
 | `verify` | `object \| null` | The result of verifying the venv after the change (`--verify` or the setting `verify_after_change`): `problems`, `remaining_problems` and `fixed` like in the [report of `uvrev verify`](#reports-of-other-commands). `null` if it did not run. If problems remain, `status` is `"error"`, but the other fields still describe the change that was made. |
 | `error_message` | `string \| null` | The error, if `status` is `"error"`. |
 | `timings` | `array[object]` | The time each executed command (`cmd` starts with `$ `) and each longer step (e.g. `check_files()`, the check of the files of `--verify`) took, in the order they finished, in `seconds`. The last entry, `main()`, is the time of the whole uvrev command. On stderr every command and step is followed by `⮩ Executed in 3.5 seconds`, only `main()` is not shown. The command of `uvrev run` and the tool of `uvrev tool run` are not timed, so their output is the last. Reports of failures and of the other commands contain `timings` as well. |
@@ -361,7 +353,7 @@ All package names are [normalized](https://packaging.python.org/en/latest/specif
 | `changed` | `boolean` | `unprotect`: `true` if the environment was not unprotected before. `protect`: `true` if it was unprotected (and therefore repaired). The permissions are not inspected. |
 | `protected` | `boolean \| null` | The state afterwards, `null` if the command failed. |
 | `path` | `string` | Path of the `.venv`. |
-| `state` | `string \| null` | `unprotect`: `post-chmod` (the time of unprotecting is known) or `forced` (it is not, the repair will compare every file). `null` for `protect`. |
+| `state` | `string \| null` | `unprotect`: always `forced` (the repair will compare every file, uvrev 0.8 also had `post-chmod`). `null` for `protect`. |
 | `repair` | `object \| null` | `protect`: the repair that was done, like `repair` of the change report. `null` if the environment was not unprotected, and for `unprotect`. |
 
 `uvrev verify [--fix] --json` (option `fix`):

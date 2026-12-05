@@ -108,21 +108,21 @@ class TestProtect:
 
         data = json_report(invoke("unprotect", "--json"))
         assert (data["changed"], data["protected"], data["path"]) == (True, False, venv)
-        assert (data["state"], data["repair"]) == ("post-chmod", None)
+        assert (data["state"], data["repair"]) == ("forced", None)
 
         # already unprotected
         data = json_report(invoke("unprotect", "--json"))
         assert (data["changed"], data["protected"]) == (False, False)
-        assert data["state"] == "post-chmod"
+        assert data["state"] == "forced"
 
-        # nothing was changed in the meantime, so nothing is repaired
+        # nothing was changed in the meantime: only the venv itself is created again
         data = json_report(invoke("protect", "--json"))
         assert (data["changed"], data["protected"], data["state"]) == (True, True, None)
         assert data["repair"] == {
-            "mode": "fast",
+            "mode": "full",
             "packages": [],
             "removed_files": [],
-            "regenerated": False,
+            "regenerated": True,
         }
 
     def test_repair(self, invoke: Invoker, synced_project: UVRevProject) -> None:
@@ -134,10 +134,10 @@ class TestProtect:
         data = json_report(invoke("protect", "--json"))
 
         assert data["repair"] == {
-            "mode": "fast",
+            "mode": "full",
             "packages": ["sampleproject"],
             "removed_files": [str(extra)],
-            "regenerated": False,
+            "regenerated": True,
         }
 
     def test_failure(

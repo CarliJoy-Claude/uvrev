@@ -25,7 +25,6 @@ from .commands import uv
 from .differ import Diff
 from .environment import update_environments
 from .interpreter import get_python_version, python_message, python_request
-from .marker import remove_marker
 from .parser import (
     any_version,
     parse_pyproject_deps,
@@ -306,7 +305,7 @@ def sync_packages(
     with writable_venv(project):
         uv("sync", "--frozen", project=project)
     if clean:
-        remove_marker(project.unprotected_marker_path)
+        project.unprotected_marker_path.unlink(missing_ok=True)
     python_after = get_python_version(project)
     rev = get_last_revision_number(project)
     change = RevisionChange(

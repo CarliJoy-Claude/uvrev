@@ -107,14 +107,14 @@ class RepairSummary:
     """Repair of an unprotected environment, as shown in the reports
 
     >>> from pathlib import Path
-    >>> result = RepairResult("fast", (NormalizedName("six"),), (Path("x.py"),))
+    >>> result = RepairResult((NormalizedName("six"),), (Path("x.py"),))
     >>> RepairSummary.from_result(result)
-    RepairSummary(mode='fast', packages=('six',), removed_files=('x.py',), regenerated=False)
+    RepairSummary(mode='full', packages=('six',), removed_files=('x.py',), regenerated=False)
     >>> RepairSummary.from_result(None) is None
     True
     """
 
-    # fast: by the files changed since unprotecting, full: by the hash of every file
+    # always full (by the hash of every file), uvrev 0.8 also had fast
     mode: str
     # reinstalled packages
     packages: tuple[str, ...]
@@ -128,7 +128,7 @@ class RepairSummary:
         if result is None:
             return None
         return cls(
-            mode=result.mode,
+            mode=constants.REPAIR_MODE,
             packages=tuple(result.packages),
             removed_files=tuple(map(str, result.removed_files)),
             regenerated=result.regenerated,
@@ -390,13 +390,14 @@ class ProtectReport(CommandReport):
     """Report of ``uvrev protect`` and ``uvrev unprotect``"""
 
     # protect: True if the environment was marked as unprotected
-    # unprotect: True if it was not marked as unprotected (in a defined state)
+    # unprotect: True if it was not marked as unprotected
     changed: bool
     # state afterwards, None if unknown (the command failed)
     protected: bool | None
     # path of the venv
     path: str
-    # unprotect: state of the mark (post-chmod or forced), otherwise None
+    # unprotect: always forced (the repair compares every file), uvrev 0.8 also
+    # had post-chmod; otherwise None
     state: str | None
     # protect: repair of the unprotected environment, otherwise None
     repair: RepairSummary | None

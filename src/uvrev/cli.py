@@ -18,7 +18,6 @@ from .commands import uv, uv_run
 from .environment import configure_git, create_env, list_projects, mark_created
 from .exceptions import SubprocessFailure
 from .interpreter import get_python_version, python_request
-from .marker import read_marker
 from .operations import (
     apply_change,
     list_installed_packages,
@@ -475,7 +474,7 @@ def run(project: UVRevProject, run_args: tuple[str, ...]) -> None:
 
     The exit code is the one of the command.
     """
-    if read_marker(project.unprotected_marker_path) is None:
+    if not project.unprotected_marker_path.exists():
         try:
             uv("sync", "--locked", "--check", project=project)
         except SubprocessFailure:
@@ -550,25 +549,18 @@ def protect(ctx: click.Context, project: UVRevProject, as_json: bool) -> None:
 def unprotect(ctx: click.Context, project: UVRevProject, as_json: bool) -> None:
     """Make the venv writable for a hotfix
 
-    It is fast and can not be interrupted with Ctrl+C. The environment is
-    marked as unprotected (.unprotected). The next 'uvrev protect', or the
-    next command that changes the environment, repairs it first: packages
-    whose files were changed since now are reinstalled, files that no
-    package installed are removed and changed files of the venv itself are
-    created again. 'uvrev run' leaves it as it is.
+    It is fast: nothing is checked. The environment is marked as unprotected
+    (.unprotected). The next 'uvrev protect', or the next command that changes
+    the environment, repairs it first like 'uvrev verify --fix': packages with
+    changed files are reinstalled, files that no package installed are removed
+    and the files of the venv itself are created again. 'uvrev run' leaves it
+    as it is.
     """
-    changed, marker = mark_unprotected(project)
+    changed = mark_unprotected(project)
     if changed:
         success(f"{project.venv_path} is writable")
     else:
         success(f"{project.venv_path} is already unprotected")
-    if marker.state == "forced":
-        warning(
-            "It is not known since when the venv is writable (an earlier "
-            "'uvrev unprotect' did not finish, or .unprotected was changed). "
-            "The next 'uvrev protect' has to compare every file with its package, "
-            "which is slower."
-        )
     others = [
         name
         for name in list_projects(get_base_dir())
@@ -586,7 +578,9 @@ def unprotect(ctx: click.Context, project: UVRevProject, as_json: bool) -> None:
     else:
         warning("The next change of the environment repairs it again.")
     if as_json:
-        report = protect_report(ctx, changed, protected=False, state=marker.state)
+        report = protect_report(
+            ctx, changed, protected=False, state=constants.UNPROTECT_STATE
+        )
         emit_report(report)
 
 

@@ -3,7 +3,7 @@
 A valid venv only contains the files in the ``RECORD`` of its packages (with
 the recorded hash), the files of the venv itself and bytecode of an existing
 source, and it is in sync with ``uv.lock``. Every file is hashed, so this does
-not depend on timestamps (the fast check by ctime is in ``repair.py``).
+not depend on timestamps.
 
 The files of the venv itself are no part of any package, so they can not be
 verified. Fixing creates them again in place (``regenerate_venv``).
@@ -13,6 +13,7 @@ import base64
 import csv
 import hashlib
 import os
+import time
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from importlib.metadata import Distribution, distributions
@@ -25,7 +26,6 @@ from . import constants
 from .commands import execute, step, uv
 from .exceptions import SubprocessFailure
 from .io import read_pyproject
-from .marker import remove_marker, touch, wait_for_clock
 from .protection import writable_venv
 from .types import UVRevProject
 
@@ -176,11 +176,6 @@ def installed_records(
             yield package, entry
 
 
-def tracked_files(project: UVRevProject) -> Mapping[Path, NormalizedName]:
-    """The files installed by the packages (their RECORD) and their package"""
-    return {entry.path: package for package, entry in installed_records(project)}
-
-
 def is_untracked(
     project: UVRevProject, path: Path, tracked: Mapping[Path, NormalizedName]
 ) -> bool:
@@ -291,6 +286,55 @@ def venv_prompt(config: str) -> str | None:
         if key.strip() == "prompt":
             return value.strip()
     return None
+
+
+def touch(path: Path) -> int:
+    """Touch a file and return its new ctime in ns: "now" for the filesystem.
+
+    ``time.time()`` is not aligned with file timestamps. The owner may touch a
+    read-only file. A missing file is created.
+    """
+    if not path.exists():
+        path.touch()
+    os.utime(path)
+    return path.lstat().st_ctime_ns
+
+
+def wait_for_clock(
+    path: Path,
+    stamp: int,
+    now: Callable[[Path], int] = touch,
+    sleep: Callable[[float], None] = time.sleep,
+) -> int:
+    """Wait until the clock of the filesystem is later than the stamp.
+
+    Afterwards every change of a file gets a ctime later than the stamp. Without
+    waiting, a change made right afterwards could get the same ctime as
+    the stamp and would not be found: timestamps have a resolution of up to a
+    second and are taken from a clock that is only updated every few ms.
+
+    Args:
+        path: A file of the venv, touched to read the clock.
+        stamp: Time taken before.
+        now: Returns the current time of the filesystem.
+        sleep: Waits the given seconds.
+
+    Returns:
+        How often it had to wait.
+
+    Examples:
+        >>> times = iter((5, 5, 5, 6))
+        >>> waited = []
+        >>> wait_for_clock(Path(".lock"), 5, lambda _: next(times), waited.append)
+        3
+        >>> waited
+        [0.1, 0.1, 0.1]
+    """
+    rounds = 0
+    while now(path) == stamp:
+        rounds += 1
+        sleep(constants.CLOCK_INTERVAL)
+    return rounds
 
 
 def regenerate_venv(project: UVRevProject) -> tuple[Path, ...]:
@@ -425,6 +469,6 @@ def verify(
     fix_problems(project, problems, regenerate=True)
     remaining = find(project)
     if not remaining:
-        remove_marker(project.unprotected_marker_path)
+        project.unprotected_marker_path.unlink(missing_ok=True)
     # other problems can be left than were found (e.g. one hidden by another)
     return VerifyResult(problems, remaining, fixed=bool(set(problems) - set(remaining)))

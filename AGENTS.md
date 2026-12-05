@@ -111,7 +111,7 @@ project folder. Environments are uv projects with `[tool.uv] package = false`.
   not import `operations`.
 - The modules from bottom to top: `constants`, `exceptions`, `types`,
   `settings`, `terminal`, `commands`, then the domain (`parser`, `differ`,
-  `io`, `marker`, `protection`, `verify`, `repair`, `interpreter`, `revisions`,
+  `io`, `protection`, `verify`, `repair`, `interpreter`, `revisions`,
   `environment`, `operations`, `tool`), then `report`, `reporting`,
   `options` and `cli`. `testing_helpers` is on top: only the tests import it
   (`tests/test_layers.py`).
@@ -199,19 +199,18 @@ project folder. Environments are uv projects with `[tool.uv] package = false`.
   it is deleted (`env create --force`, `tool run --refresh`).
 - If protection is enabled and `chmod` is missing, fail with an error that
   explains why and how to disable the protection.
-- `uvrev unprotect` is for hotfixes: fast, always succeeds, not interruptible.
-  It writes the marker `.unprotected` (`marker.py`: time + state, atomic,
-  read-only). The next protecting command repairs the venv (`repair.py`):
-  `post-chmod` by the files with a ctime later than the stamp, every other
-  state by the hash of every file. Never delete the `.venv` or the cache for a
-  repair (running processes), only `sync --clean` does.
+- `uvrev unprotect` is for hotfixes: fast, always succeeds. It writes the
+  marker `.unprotected` (its content does not matter) before it makes the
+  venv writable. The next protecting command repairs the venv (`repair.py`)
+  by the hash of every file, like `verify --fix`. Never delete the `.venv` or
+  the cache for a repair (running processes), only `sync --clean` does.
   `writable()` / `writable_venv()` are for uvrev's own changes and never touch
   the marker. `uvrev run` never repairs.
 - Timestamps (tested on ext3 and ext4): `chmod` always changes the ctime, also
-  if the mode stays the same, and never the mtime. The mtime can be set back,
-  the ctime can not. Old ext3 only stores seconds. `time.time()` is not aligned
-  with file timestamps: take "now" from the filesystem (touch a file, read its
-  ctime) and wait until its clock moved on (`wait_for_clock()`).
+  if the mode stays the same, and never the mtime. Old ext3 only stores
+  seconds. `time.time()` is not aligned with file timestamps: take "now" from
+  the filesystem (touch a file, read its ctime) and wait until its clock moved
+  on (`wait_for_clock()`, used by `regenerate_venv()`).
 - A valid venv contains only: the files in the `RECORD` of its packages, the
   files of the venv itself (`is_venv_file()`) and bytecode of an existing
   source. `uv sync --reinstall` does not restore the venv's own files,

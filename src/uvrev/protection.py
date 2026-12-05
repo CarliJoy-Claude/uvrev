@@ -6,7 +6,7 @@ see ``keep_writable``. ``writable()`` is for the changes uvrev makes itself:
 writable within the block, protected afterwards.
 
 Unprotecting for a hotfix by the user, and repairing afterwards, is in
-``repair.py`` and ``marker.py``.
+``repair.py``.
 """
 
 import shutil
@@ -87,7 +87,7 @@ def writable(
     The venv may be created, recreated or deleted within the block.
 
     This is for changes made by uvrev itself. It never marks the environment
-    as unprotected (see ``marker.py``), and keeps an existing mark as it is.
+    as unprotected (see ``repair.py``), and keeps an existing mark as it is.
     """
     if not settings.protect:
         yield

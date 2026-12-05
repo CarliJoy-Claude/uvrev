@@ -15,6 +15,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Removed
 
+- The fast repair after `uvrev unprotect` by the ctime of the files: the repair always compares every
+  file with its hash, like `uvrev verify --fix`, and creates the files of the venv itself again.
+  `uvrev unprotect` no longer ignores Ctrl+C and no longer warns about an unknown time: the mark is
+  written before the venv is made writable, and an environment that is unprotected already is made
+  writable again. JSON: `state` of `unprotect` is always `forced`, `mode` of `repair` always `full`.
 - A Python request given by the user (`env create --python`, `add --python`, `upgrade --python`,
   `upgrade-python`) is a minor version (`3.14`) or the absolute path of an interpreter. Other requests
   of `uv python pin` (e.g. `3.14.1`, `'>=3.13,<3.15'`, `cpython-3.14`, a relative path) are refused

@@ -16,7 +16,15 @@ from uvrev.testing_helpers import (
     unfixable,
     writable_paths,
 )
-from uvrev.verify import Problem, VerifyResult, file_hash, find_problems, verify
+from uvrev.verify import (
+    Problem,
+    VerifyResult,
+    file_hash,
+    find_problems,
+    touch,
+    verify,
+    wait_for_clock,
+)
 
 if TYPE_CHECKING:
     from uvrev.commands import TimingLog
@@ -463,3 +471,43 @@ class TestVerifyAfterChange:
         assert [p["path"] for p in report["verify"]["remaining_problems"]] == [
             "broken.py"
         ]
+
+
+class TestClock:
+    @pytest.fixture
+    def path(self, tmp_path: Path) -> Path:
+        return tmp_path / ".lock"
+
+    def test_touch_creates(self, path: Path) -> None:
+        stamp = touch(path)
+
+        assert path.exists()
+        assert stamp == path.lstat().st_ctime_ns
+
+    def test_wait_on_real_filesystem(self, path: Path) -> None:
+        """After waiting, a change is later than the stamp (strictly)"""
+        other = path.with_name("module.py")
+        other.write_text("x = 1")
+        for _ in range(50):
+            stamp = touch(path)
+
+            wait_for_clock(path, stamp)
+            other.write_text("x = 2")
+
+            assert other.lstat().st_ctime_ns > stamp
+
+    def test_wait_coarse_clock(self, path: Path) -> None:
+        """A filesystem storing only seconds: wait until the next second"""
+        clock = iter((7, 7, 7, 8))
+        waited: list[float] = []
+
+        rounds = wait_for_clock(path, 7, lambda _: next(clock), waited.append)
+
+        assert rounds == 3
+        assert waited == [0.1, 0.1, 0.1]
+
+    def test_no_wait_fine_clock(self, path: Path) -> None:
+        waited: list[float] = []
+
+        assert wait_for_clock(path, 7, lambda _: 8, waited.append) == 0
+        assert waited == []

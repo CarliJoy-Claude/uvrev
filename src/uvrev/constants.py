@@ -34,7 +34,7 @@ VENV_LOCK_FILE: Final[str] = ".lock"
 VENV_CONFIG_FILE: Final[str] = "pyvenv.cfg"
 # files in the root of a protected venv that stay writable for the owner
 WRITABLE_VENV_FILES: Final[tuple[str, ...]] = (VENV_LOCK_FILE, VENV_CONFIG_FILE)
-# exists while the venv is unprotected by ``uvrev unprotect``, see marker.py
+# exists while the venv is unprotected by ``uvrev unprotect``, see repair.py
 UNPROTECTED_MARKER_FILE: Final[str] = ".unprotected"
 # name of the entry for Python where it is compared like a package
 # (its exact version and its pinned request)
@@ -70,13 +70,6 @@ PRINT_PYTHON_VERSION: Final[str] = (
     'print(f"{v.major}.{v.minor}.{v.micro}" + (f"{pre}{v.serial}" if pre else ""))'
 )
 
-# --- marker.py
-# Seconds between two looks at the clock of the filesystem. Old filesystems
-# (ext3 with 128 byte inodes) only store full seconds.
-CLOCK_INTERVAL: Final[float] = 0.1
-# Signals that would stop uvrev while it makes the venv writable
-INTERRUPTING_SIGNALS: Final[tuple[str, ...]] = ("SIGINT", "SIGTERM", "SIGHUP")
-
 # --- parser.py
 # "any version": how a requirement without version is given to uv, as uv keeps
 # an existing constraint for a bare name. It is the same as no constraint.
@@ -91,6 +84,9 @@ ARCHIVE_SUFFIXES: Final[tuple[str, ...]] = (
 )
 
 # --- report.py
+# the repair compares every file (mode of the repair, state of unprotect)
+REPAIR_MODE: Final[str] = "full"
+UNPROTECT_STATE: Final[str] = "forced"
 SCHEMA_VERSION: Final[int] = 2
 
 # --- reporting.py
@@ -144,6 +140,9 @@ SUPPORTED_SPEC: Final[str] = (
 )
 
 # --- verify.py
+# Seconds between two looks at the clock of the filesystem. Old filesystems
+# (ext3 with 128 byte inodes) only store full seconds.
+CLOCK_INTERVAL: Final[float] = 0.1
 # Problems fixed by reinstalling the package
 REINSTALL_PROBLEMS: Final[frozenset[str]] = frozenset({"missing", "modified"})
 # The files a venv consists of itself, they are not installed by a package and
@@ -184,11 +183,6 @@ PROBLEM_DESCRIPTIONS: Final[Mapping[str, str]] = MappingProxyType(
         "venv_file": "file of the virtual environment itself changed",
     }
 )
-
-# --- repair.py
-# Files of the venv itself that uv creates or rewrites while using the venv
-# (e.g. its lock and its configuration). A change of them is harmless.
-VOLATILE_VENV_FILES: Final[frozenset[str]] = VENV_ROOT_FILES
 
 
 def config_file() -> Path:
