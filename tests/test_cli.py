@@ -175,7 +175,7 @@ class TestEnvCreate:
 
 
 class TestEnvCreateIdempotent:
-    """uvrev env create on existing environments and uvrev env fix"""
+    """uvrev env create on existing environments"""
 
     def test_create_again(self, invoke: Invoker, project: UVRevProject) -> None:
         assert invoke("env", "create").exit_code == 0
@@ -209,15 +209,14 @@ class TestEnvCreateIdempotent:
 
         result = invoke("env", "create")
         assert result.exit_code == 1
-        assert "uvrev env fix" in result.output
-        assert "--force" in result.output
+        assert "uvrev env create --force" in result.output
 
         result = invoke("env", "create", "--force")
         assert result.exit_code == 0, result.output
         assert not target.joinpath("leftover").exists()
         assert project.created_successfully()
 
-    def test_warning_and_fix(
+    def test_warning(
         self,
         invoke: Invoker,
         project: UVRevProject,
@@ -226,40 +225,13 @@ class TestEnvCreateIdempotent:
         timings: TimingLog,
     ) -> None:
         old = UVRevProject(fake_basedir / "old", Settings(), runner, timings)
-        target = old.project_path
-        create_fake_env(target)
+        create_fake_env(old.project_path)
 
         result = invoke("path", "-e", "old")
         assert result.exit_code == 0
         assert "was not created successfully" in result.output
-        assert "uvrev env fix old" in result.output
-        assert "uvrev env fix old" in invoke("env", "list").output
-
-        # .git/info/exclude is created if needed
-        result = invoke("env", "fix", "old")
-        assert result.exit_code == 0
-        assert "is not a git repository" in result.output
-        assert old.created_successfully()
-        exclude = target / ".git" / "info" / "exclude"
-        ignored = (
-            f"{constants.CREATED_MARKER_FILE}\n{constants.UNPROTECTED_MARKER_FILE}\n"
-        )
-        assert exclude.read_text() == ignored
-
-        # existing ignores are kept and the marker is added only once
-        exclude.write_text("*.log")
-        assert invoke("env", "fix", "old").exit_code == 0
-        assert invoke("env", "fix", "old").exit_code == 0
-        assert exclude.read_text() == f"*.log\n{ignored}"
-
-        result = invoke("path", "-e", "old")
-        assert "was not created successfully" not in result.output
-        assert "uvrev env fix" not in invoke("env", "list").output
-
-    def test_fix_missing(self, invoke: Invoker, fake_basedir: Path) -> None:
-        result = invoke("env", "fix", "missing")
-        assert result.exit_code == 1
-        assert "does not exist" in result.output
+        assert "uvrev env create --force old" in result.output
+        assert "uvrev env create --force old" in invoke("env", "list").output
 
 
 class TestEnvironments:

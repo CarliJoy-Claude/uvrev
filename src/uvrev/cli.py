@@ -15,7 +15,7 @@ import click
 
 from . import constants
 from .commands import uv, uv_run
-from .environment import configure_git, create_env, list_projects, mark_created
+from .environment import create_env, list_projects
 from .exceptions import SubprocessFailure
 from .interpreter import get_python_version, python_request
 from .operations import (
@@ -147,7 +147,7 @@ def env_create(
     \b
     WARNING: --force deletes the folder of the environment if this file is
     missing. This includes environments (and their history) created by uvrev
-    versions before 0.4. Run 'uvrev env fix NAME' for those first.
+    versions before 0.4.
     """
     project_name = name or constants.DEFAULT_ENV
     project = named_project(ctx, name)
@@ -166,32 +166,6 @@ def env_create(
             )
     if as_json:
         emit_report(env_create_report(ctx, created))
-
-
-@env.command("fix")
-@click.argument("name", required=False)
-def env_fix(name: str | None) -> None:
-    """Mark an existing environment as created successfully
-
-    Use it for environments created by uvrev versions before 0.4, so they are
-    not deleted by 'uvrev env create --force'.
-
-    It also configures the git repository of the environment like
-    'uvrev env create' does (identity of uvrev, no signing).
-    """
-    project_name = name or constants.DEFAULT_ENV
-    project = named_project(click.get_current_context(), name)
-    if not project.exists():
-        fatal_error(f"Project '{project_name}' does not exist")
-    if (project.project_path / ".git" / "HEAD").is_file():
-        configure_git(project)
-    else:
-        warning(
-            f"{project.project_path} is not a git repository, "
-            "so revisions can not be created for this environment."
-        )
-    mark_created(project)
-    success(f"Marked project '{project_name}' as created successfully")
 
 
 @env.command("list")

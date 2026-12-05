@@ -61,9 +61,7 @@ def create_env(
             raise EnvironmentExistsError(
                 f"Folder for project '{name}' ({target}) already exists, "
                 "but the environment was not created successfully. "
-                f"Use 'uvrev env fix {name}' if it is a working environment "
-                f"(e.g. created by an older uvrev) or 'uvrev env create --force {name}' "
-                "to delete and create it again."
+                f"Use 'uvrev env create --force {name}' to delete and create it again."
             )
         # a protected .venv can not be deleted
         unprotect(project)

@@ -41,7 +41,7 @@ PYTHON_NAME: Final[NormalizedName] = canonicalize_name("python")
 
 # --- cli.py
 INCOMPLETE_HINT: Final[str] = (
-    " (not created successfully, run 'uvrev env fix {name}' if it works)"
+    " (not created successfully, run 'uvrev env create --force {name}')"
 )
 
 # --- commands.py

@@ -86,18 +86,6 @@ def test_create_and_change(
     assert tagger.strip() == f"uvrev <{git_identity()}>"
 
 
-def test_fix(invoke: Invoker, project: UVRevProject) -> None:
-    """env fix configures environments created by an older uvrev"""
-    assert invoke("env", "create").exit_code == 0
-    for key in ("user.name", "user.email", "commit.gpgsign", "tag.gpgsign"):
-        git("config", "--local", "--unset", key, project=project)
-
-    assert invoke("env", "fix").exit_code == 0
-
-    assert config(project, "user.name") == "uvrev"
-    assert config(project, "commit.gpgsign") == "false"
-
-
 def test_inside_other_repository(
     project: UVRevProject, fake_basedir: Path, runner: Runner, timings: TimingLog
 ) -> None:

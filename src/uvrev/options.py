@@ -47,7 +47,7 @@ def warn_if_incomplete(project: UVRevProject) -> None:
         warning(
             f"Environment {project.project_path} was not created successfully"
             f" (missing {constants.CREATED_MARKER_FILE})."
-            f" Run 'uvrev env fix {project.project_path.name}' if it works."
+            f" Run 'uvrev env create --force {project.project_path.name}'."
         )
 
 

@@ -15,6 +15,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Removed
 
+- `uvrev env fix`: it marked environments of uvrev versions before 0.4 as created successfully.
+  Mark them with uvrev 0.8 before upgrading. The hints for an environment that was not created
+  successfully name `uvrev env create --force` instead.
 - The receipt of a tool environment of `uvrev tool run` (`uvrev-receipt.json`) only contains
   `package`, `version`, `extras` and `python`: `source`, `uv_lock_sha256`, `pyproject_sha256`,
   `uv_version` and `created` were never read. `uv --version` is no longer run for every build.

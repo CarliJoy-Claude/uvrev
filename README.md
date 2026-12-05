@@ -65,7 +65,6 @@ uvrev --help
 |--------------------|-------------|
 | `uvrev env create` | Create a new UV project with revision tracking (does nothing if it exists) |
 | `uvrev env list`   | List all UV projects |
-| `uvrev env fix`    | Mark an environment as created successfully (see [Creating Environments](#creating-environments)) |
 | `uvrev add`        | Add packages to the current project (`--upgrade-all` also upgrades all others, `--python` changes the Python) |
 | `uvrev remove`     | Remove packages from the current project (`--ignore-missing` skips packages that are no dependencies) |
 | `uvrev sync`       | Sync project dependencies (`--clean` deletes the uv cache and the venv first) |
@@ -538,7 +537,7 @@ The file is ignored by git (`.git/info/exclude`).
 
 **Warning:** environments created by uvrev before 0.4 don't have the file,
 so `--force` deletes them including their history.
-Mark them with `uvrev env fix <name>` first.
+Mark them with `uvrev env fix <name>` of uvrev 0.8 (or older) first: newer versions have no `env fix`.
 
 ---
 
@@ -548,7 +547,6 @@ Each environment is a git repository, and uvrev commits the revisions itself.
 `uvrev env create` configures the repository with its own identity
 (`user.name = uvrev`, `user.email = <user>@<hostname>`) and disables signing of commits and tags.
 So it works for users without a git identity (e.g. service users), and never waits for a passphrase.
-`uvrev env fix` applies the same configuration to an existing environment.
 
 ---
 
@@ -568,7 +566,7 @@ source "$(uvrev path -e myproject)/.venv/bin/activate"
 uvrev add pandas   # added to myproject
 ```
 
-`uvrev env create [name]` and `uvrev env fix [name]` take the name as argument and don't use `UVREV_ENV`.
+`uvrev env create [name]` takes the name as argument and don't use `UVREV_ENV`.
 
 ---
 
