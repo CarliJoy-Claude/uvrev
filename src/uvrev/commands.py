@@ -13,7 +13,7 @@ import shutil
 import subprocess
 import time
 from collections.abc import Generator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
@@ -152,6 +152,7 @@ def execute(
     stdout: int | None = constants.STDERR_FD,
     stderr: int | None = None,
     check: bool = True,
+    timed: bool = True,
 ) -> subprocess.CompletedProcess[str]:
     """Show a command, run it and time it.
 
@@ -168,6 +169,8 @@ def execute(
         stderr: ``subprocess.PIPE`` to capture stderr: it is still shown (when the
             command finished) and given in the ``SubprocessFailure``.
         check: Raise a ``SubprocessFailure`` if the command fails.
+        timed: Time the command. Not for the command of the user (``uvrev run``,
+            the tool of ``uvrev tool run``): its output would end with the time.
 
     Returns:
         The finished process, with the captured output.
@@ -178,7 +181,7 @@ def execute(
     """
     show_cmd(cmd)
     with (
-        timings.timed(f"$ {shlex.join(cmd)}"),
+        timings.timed(f"$ {shlex.join(cmd)}") if timed else nullcontext(),
         needs_command(cmd[0], os.environ if env is None else env),
     ):
         result = runner(
@@ -301,6 +304,7 @@ def uv_run(*args: str, project: UVRevProject) -> int:
         env=uv_environ(project, os.environ),
         stdout=None,
         check=False,
+        timed=False,
     ).returncode
 
 

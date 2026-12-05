@@ -836,4 +836,6 @@ def run_tool(
 
     # the tool writes to stdout
     cmd = (str(executable), *args)
-    return execute(cmd, runner, timings, stdout=None, check=False).returncode
+    return execute(
+        cmd, runner, timings, stdout=None, check=False, timed=False
+    ).returncode

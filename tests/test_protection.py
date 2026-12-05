@@ -279,6 +279,8 @@ class TestCli:
 
         assert result.exit_code == 3, result.output
         assert "Error" not in result.output
+        # the command of the user is shown, but not timed: no time after its output
+        assert result.stderr.splitlines()[-1].endswith("raise SystemExit(3)'")
 
 
 def test_uv_locks_protected_venv(synced_project: UVRevProject) -> None:

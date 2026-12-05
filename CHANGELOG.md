@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The command of `uvrev run` and the tool of `uvrev tool run` are no longer timed: their output is
+  no longer followed by `⮩ Executed in N seconds`. The commands uvrev runs itself are still timed.
 - The package contains the module `uvrev.testing_helpers`: helpers for the tests of uvrev,
   which run with `--import-mode=importlib` now. It is no API, uvrev itself never imports it.
 

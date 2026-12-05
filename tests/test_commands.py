@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Protocol
 import pytest
 
 from uvrev import commands
-from uvrev.commands import TimingLog, step, uv, uv_environ
+from uvrev.commands import SubprocessRunner, TimingLog, execute, step, uv, uv_environ
 from uvrev.exceptions import SubprocessFailure
 from uvrev.settings import Settings
 
@@ -105,3 +105,14 @@ class TestTimings:
         assert [name for name, _ in log.entries()] == ["check_files()"]
         err = capsys.readouterr().err
         assert err.index("check_files()") < err.index("⮩ Executed in")
+
+    def test_untimed_command(self, capsys: pytest.CaptureFixture[str]) -> None:
+        """The command of the user is shown, but not timed: its output is the last"""
+        log = TimingLog()
+
+        execute(("uv", "--version"), SubprocessRunner(), log, timed=False)
+
+        assert log.entries() == ()
+        err = capsys.readouterr().err
+        assert "$ uv --version" in err
+        assert "⮩ Executed in" not in err

@@ -307,6 +307,10 @@ class TestHappyPath:
         result = uv_calls.run("uvrev-fx-app", *args)
 
         assert result.exit_code == 3, result.output
+        # the tool is shown, but not timed: no time after its output
+        assert result.stderr.splitlines()[-1].endswith(
+            "uvrev-fx-app -x --extra idn --refresh -- exit=3"
+        )
         output = tool_output(capfd)
         assert output["args"] == list(args)
         assert output["modules"] == {"six": True, "idna": False, "iniconfig": False}
