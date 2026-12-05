@@ -42,8 +42,8 @@ def create_env(
 
     Args:
         project: The environment to create, its folder name is its name.
-        python: Python request (a version, range, implementation or the path
-            of an interpreter), None to let uv choose its default.
+        python: Python request (a minor version or the absolute path of an
+            interpreter), None to let uv choose its default.
             uv pins it in ``.python-version``.
         force: Delete the folder of the environment first, if it was not
             created successfully (no ``.uvrev_created_successfully``).

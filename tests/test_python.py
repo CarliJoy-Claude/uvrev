@@ -196,48 +196,55 @@ class TestPythonLock:
 
 
 class TestUpgradePython:
-    def test_invalid_request(self, project: UVRevProject, invoke: Invoker) -> None:
-        """uv decides what a valid request is, its failure is reported"""
-        result = invoke("upgrade-python", "nonsense", "--json")
+    @pytest.mark.parametrize(
+        "command",
+        [
+            pytest.param(("upgrade-python",), id="upgrade-python"),
+            pytest.param(("upgrade", "--python"), id="upgrade"),
+            pytest.param(("add", "six", "--python"), id="add"),
+            pytest.param(("env", "create", "other", "--python"), id="env-create"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "request_",
+        ["nonsense", "3", "3.14.1", ">=3.13,<3.15", "cpython@3.14", "./python", "~/py"],
+    )
+    def test_invalid_request(
+        self,
+        project: UVRevProject,
+        command: tuple[str, ...],
+        request_: str,
+        invoke: Invoker,
+    ) -> None:
+        """Only a minor version or an absolute path is accepted, before uv runs"""
+        current = pinned(project)
 
-        report = json_report(result, exit_code=1)
-        assert "uv python pin nonsense" in report["error_message"]
+        result = invoke(*command, request_, "--json")
+
+        assert result.exit_code == 2, result.output
+        assert f"not '{request_}'" in result.output
+        assert "uv python pin" not in result.output
+        assert pinned(project) == current
         assert uncommitted(project) == ""
 
-    @pytest.mark.parametrize("kind", ["exact", "range", "implementation", "path"])
-    def test_other_requests(
-        self, project: UVRevProject, kind: str, invoke: Invoker
+    def test_path_of_same_interpreter(
+        self, project: UVRevProject, invoke: Invoker
     ) -> None:
-        """Everything uv python pin accepts works, not only major.minor
-
-        The requests resolve to the interpreter in use, so only the pin changes.
-        """
+        """The path of the interpreter in use: only the pin changes"""
         current = pinned(project)
-        major, minor = map(int, current.split("."))
         exact = python_version(project)
-        interpreter = (project.venv_path / "bin" / "python").resolve()
-        request, stored = {
-            "exact": (exact, exact),
-            "range": (
-                f">={current},<{major}.{minor + 1}",
-                f">={current}, <{major}.{minor + 1}",
-            ),
-            "implementation": (f"cpython@{current}", f"cpython@{current}"),
-            "path": (str(interpreter), str(interpreter)),
-        }[kind]
+        interpreter = str(real_interpreter(project))
 
-        result = invoke("upgrade-python", request, "--json")
+        result = invoke("upgrade-python", interpreter, "--json")
 
         report = json_report(result)
-        assert report["arguments"] == [request]
+        assert report["arguments"] == [interpreter]
         assert report["revision"] == 1
-        # the request as stored by uv, the interpreter is the same
-        assert report["python_request"] == {"old": current, "new": stored}
+        assert report["python_request"] == {"old": current, "new": interpreter}
         assert report["python"] is None
-        assert pinned(project) == stored
         assert python_version(project) == exact
         subject = last_commit_message(project).splitlines()[0]
-        assert subject == f"(rev 1) Pinned Python {request}"
+        assert subject == f"(rev 1) Pinned Python {interpreter}"
 
     def test_same_version(self, project: UVRevProject, invoke: Invoker) -> None:
         result = invoke("upgrade-python", pinned(project), "--json")
@@ -461,27 +468,16 @@ class TestUpgradeWithPython:
     def test_package_and_request(
         self, upgradeable_project: UVRevProject, invoke: Invoker
     ) -> None:
-        exact = python_version(upgradeable_project)
+        interpreter = str(real_interpreter(upgradeable_project))
 
-        result = invoke("upgrade", "peppercorn", "--python", exact, "--json")
+        result = invoke("upgrade", "peppercorn", "--python", interpreter, "--json")
 
         report = json_report(result)
         assert report["arguments"] == ["peppercorn"]
         assert report["all_changed_packages"] == ["peppercorn"]
-        assert report["python_request"]["new"] == exact
+        assert report["python_request"]["new"] == interpreter
         subject = last_commit_message(upgradeable_project).splitlines()[0]
-        assert subject == f"(rev 2) Upgraded: peppercorn; Pinned Python {exact}"
-
-    def test_invalid_request(
-        self, upgradeable_project: UVRevProject, invoke: Invoker
-    ) -> None:
-        current = pinned(upgradeable_project)
-
-        result = invoke("upgrade", "--python", "nonsense")
-
-        assert result.exit_code == 1
-        assert pinned(upgradeable_project) == current
-        assert uncommitted(upgradeable_project) == ""
+        assert subject == f"(rev 2) Upgraded: peppercorn; Pinned Python {interpreter}"
 
     def test_other_python(self, named: Named, invoke: Invoker) -> None:
         old, new = two_pythons()
@@ -512,13 +508,14 @@ class TestPinnedMinorVersion:
 
     def test_version(self, project: UVRevProject) -> None:
         """Taken from the request: no interpreter needed (uv would install it)"""
-        project.python_version_path.write_text("3.99.1\n")
+        project.python_version_path.write_text("3.99\n")
 
         assert pinned_minor_version(project) == "3.99"
 
     @pytest.mark.parametrize("kind", ["range", "none"])
     def test_found_by_uv(self, project: UVRevProject, kind: str) -> None:
-        """Other requests (or none) select an interpreter like uv sync does"""
+        """Other requests (e.g. of older uvrev versions, or none) select an
+        interpreter like uv sync does"""
         exact = Version(python_version(project))
         minor = f"{exact.major}.{exact.minor}"
         if kind == "range":
@@ -537,26 +534,6 @@ class TestPinnedMinorVersion:
 
 class TestInterpreterPath:
     """A Python request can be the path of an interpreter"""
-
-    def test_relative_path(
-        self, project: UVRevProject, monkeypatch: pytest.MonkeyPatch, invoke: Invoker
-    ) -> None:
-        """A relative path refers to the working directory, not to the environment"""
-        interpreter = real_interpreter(project)
-        exact = python_version(project)
-        monkeypatch.chdir(interpreter.parent)
-
-        result = invoke("upgrade-python", f"./{interpreter.name}", "--json")
-
-        assert result.exit_code == 0, result.output
-        assert f"uv python pin {interpreter}" in result.stderr
-        report: dict[str, Any] = json_report(result)
-        # the absolute path is pinned and reported
-        assert report["arguments"] == [str(interpreter)]
-        assert report["python_request"]["new"] == str(interpreter)
-        assert report["python"] is None
-        assert pinned(project) == str(interpreter)
-        assert python_version(project) == exact
 
     def test_add_with_path(self, project: UVRevProject, invoke: Invoker) -> None:
         interpreter = real_interpreter(project)
@@ -649,19 +626,4 @@ class TestInterpreterPath:
         # the same request again is no reason for a warning
         result = invoke("env", "create", "byPath", "--python", str(interpreter))
         assert result.exit_code == 0
-        assert "is ignored" not in result.stderr
-
-    def test_env_create_pins_range(
-        self, project: UVRevProject, invoke: Invoker
-    ) -> None:
-        """A range is pinned as given, uv stores it with spaces"""
-        major, minor = map(int, pinned(project).split("."))
-        request = f">={major}.{minor},<{major}.{minor + 1}"
-
-        result = invoke("env", "create", "byRange", "--python", request, "--json")
-
-        report = json_report(result)
-        assert report["python_request"] == f">={major}.{minor}, <{major}.{minor + 1}"
-
-        result = invoke("env", "create", "byRange", "--python", request)
         assert "is ignored" not in result.stderr

@@ -72,8 +72,7 @@ class Change:
     uv_calls: tuple[UvCall, ...] = ()
     # message of the revision, empty if the change only pins Python
     message: str = ""
-    # Python request to pin before the uv calls, e.g. ``3.14``, ``>=3.13,<3.15``,
-    # ``cpython-3.14`` or ``/usr/bin/python3.14``
+    # Python request to pin before the uv calls, ``3.14`` or ``/usr/bin/python3.14``
     python: str | None = None
     # take the files from this revision before the uv calls
     restore_from: Revision | None = None
@@ -166,9 +165,8 @@ def plan_upgrade_python(request: str) -> Change:
     ``requires-python`` is not changed, so downgrades are possible as well.
 
     Args:
-        request: Python request, everything ``uv python pin`` accepts
-            (e.g. ``3.14``, ``3.14.1``, ``>=3.13,<3.15``, ``cpython-3.14`` or
-            the path of an interpreter like ``/usr/bin/python3.14``).
+        request: Python request, a minor version (``3.14``) or the absolute
+            path of an interpreter (``/usr/bin/python3.14``).
 
     Examples:
         >>> plan_upgrade_python("3.14")
@@ -198,8 +196,7 @@ def run_steps(project: UVRevProject, change: Change) -> None:
 
     1. The files of a revision are restored (if asked for).
     2. The Python request is pinned with ``uv python pin`` (if given), which
-       accepts versions, ranges, implementations and paths and checks them
-       against ``requires-python``. uv uses the pin for the following commands.
+       checks it against ``requires-python``. uv uses the pin for the following commands.
     3. ``tool.uv.environments`` is updated for the pinned Python (unless a
        revision is restored: it keeps its environments, so it is resolved as
        before), as uv might fail to resolve without.

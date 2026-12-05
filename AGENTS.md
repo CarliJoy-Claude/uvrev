@@ -249,19 +249,21 @@ project folder. Environments are uv projects with `[tool.uv] package = false`.
 - The repository of an environment has its own git identity (`uvrev`,
   `<user>@<hostname>`) and no signing (`configure_git()`), so uvrev works for
   service users and never waits for a passphrase.
-- Python: `.python-version` holds a *request* (everything `uv python pin`
-  accepts: version, range, implementation, path), never parse it as a version.
+- Python: `.python-version` holds a *request*: uvrev only accepts a minor
+  version or an absolute path from the user (`python_request_callback()`),
+  but environments of older versions can hold anything `uv python pin`
+  accepts (range, implementation, ...): never parse it as a version.
   Compare interpreters with `get_python_version()`. `add --python`,
   `upgrade --python` and `upgrade-python` share the pin step in `run_steps()`
   (pin first, then `tool.uv.environments`, then the command's uv call).
   `env create` pins the request too.
 - `tool.uv.environments` holds the minor version of the pinned interpreter
-  (`pinned_minor_version()`: a version request directly, else
+  (`pinned_minor_version()`: a minor version request directly, else
   `uv python find --show-version`, which never downloads) and the setting
   `python_versions_extra`, to prepare an upgrade of Python.
 - uv runs in the folder of the environment, not
-  in the working directory of the user: paths given by the user must be made
-  absolute first (`absolute_python_request()`, a click callback in `options.py`).
+  in the working directory of the user: that's why a path given as Python
+  request must be absolute.
   `uv python pin` accepts a wrong path, only the following uv command fails.
 - `uv add` keeps the locked versions of other packages; with `--upgrade-all`
   use `uv add --upgrade`, then `uv sync --upgrade`.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import click
@@ -16,8 +17,6 @@ from uvrev.testing_helpers import (
 )
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     import pytest
 
     from uvrev.testing_helpers import Invoker
@@ -76,11 +75,13 @@ class TestEnvCreate:
     def test_existing_other_request(self, invoke: Invoker, fake_basedir: Path) -> None:
         """Only the pinned request is compared, not what it resolves to"""
         first = json_report(invoke("env", "create", "--json"))
+        # the interpreter of the environment, but another request
+        python = str((Path(first["path"]) / ".venv" / "bin" / "python").resolve())
 
-        result = invoke("env", "create", "--python", first["python"])
+        result = invoke("env", "create", "--python", python)
 
         assert result.exit_code == 0
-        assert f"--python {first['python']} is ignored" in result.stderr
+        assert f"--python {python} is ignored" in result.stderr
 
     def test_failure(self, invoke: Invoker, fake_basedir: Path) -> None:
         """A folder that is no complete environment still fails without --force"""

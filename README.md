@@ -334,7 +334,7 @@ uvrev add pandas numpy --json
 | `versions.packages` | `object` | For every changed package the `old` and `new` version. `null` means absent (added or removed). |
 | `versions.dependencies` | `object` | For every changed dependency the `old` and `new` specifier. `""` means no version constraint, `null` means absent. |
 | `python` | `object \| null` | `old` and `new` exact version of the Python interpreter, if it changed. `null` if it did not change. |
-| `python_request` | `object \| null` | `old` and `new` pinned Python request (the content of `.python-version`, e.g. `3.14`, `>=3.13, <3.15` or `/usr/bin/python3.14`), if it changed. `null` if it did not change. See [Python Version](#python-version). |
+| `python_request` | `object \| null` | `old` and `new` pinned Python request (the content of `.python-version`, e.g. `3.14` or `/usr/bin/python3.14`), if it changed. `null` if it did not change. See [Python Version](#python-version). |
 | `environments` | `object \| null` | `old` and `new` markers of `tool.uv.environments` (arrays of strings), if they changed. `null` if they did not change. See [Supported Environments](#supported-environments). |
 | `repair` | `object \| null` | The repair of an environment that was unprotected with `uvrev unprotect`, done before the change: `mode` (`fast`: by the files changed since unprotecting, `full`: by the hash of every file), `packages` (the reinstalled packages), `removed_files` and `regenerated` (`true` if the files of the virtual environment itself were created again). `null` if the environment was not unprotected. See [Hotfixes](#hotfixes-unprotect-and-protect). |
 | `verify` | `object \| null` | The result of verifying the venv after the change (`--verify` or the setting `verify_after_change`): `problems`, `remaining_problems` and `fixed` like in the [report of `uvrev verify`](#reports-of-other-commands). `null` if it did not run. If problems remain, `status` is `"error"`, but the other fields still describe the change that was made. |
@@ -444,7 +444,7 @@ Constraints in `pyproject.toml` (`Dependencies`) can not be compared, so they ar
 ## Python Version
 
 The Python of an environment is pinned in `.python-version` as a *Python request*:
-a version (e.g. `3.12`), but also a range, an implementation or the path of an interpreter.
+a minor version (e.g. `3.12`) or the absolute path of an interpreter (e.g. `/usr/bin/python3.12`).
 The exact version of the interpreter (e.g. `3.12.3`) is recorded in `.python-version.lock`.
 The interpreter can change without uvrev, e.g. by a patch update of a uv managed Python.
 Such a change is recorded with the next revision.
@@ -467,23 +467,23 @@ uvrev upgrade-python /usr/bin/python3.14    # the request can be the path of an 
 They first pin the request with `uv python pin`, then run their uv command (`uv sync`, `uv sync --upgrade`,
 `uv add`), which recreates the virtual environment if needed. Everything is one revision.
 
-- The request is everything `uv python pin` accepts: a version (`3.14`, `3.14.1`), a range (`'>=3.13,<3.15'`),
-  an implementation (`cpython-3.14`, `pypy@3.11`: only the implementation running uvrev, see the note above) or the path of an interpreter (`/usr/bin/python3.14`).
+- The request is a minor version (`3.14`) or the absolute path of an interpreter (`/usr/bin/python3.14`).
+  Everything else (e.g. `3.14.1`, `'>=3.13,<3.15'`, `cpython-3.14` or a relative path) is refused
+  before anything is changed. Environments of older uvrev versions can have any request of uv pinned: it keeps working.
 - A path can also be the folder of an installation that contains `bin/python` (e.g. another venv).
-- A relative path (`./bin/python`) refers to your working directory and is pinned as absolute path.
-  A path is pinned as given (symlinks are kept), so the environment only works where that interpreter exists.
+  It is pinned as given (symlinks are kept), so the environment only works where that interpreter exists.
 - A path is pinned as the interpreter reports it (`sys.executable`): if it is a launcher that starts another
   interpreter (e.g. the trampoline of [pixi](https://pixi.sh)), that interpreter is pinned.
   Otherwise uv would create the venv again and reinstall all packages on every `uv sync`.
 - `requires-python` is not changed, uv refuses requests that don't match it. So going back to an older
   version works the same way. `uvrev restore` restores the pinned request as well.
 - The revision tells what happened, e.g. `Upgraded Python: 3.13.9 → 3.14.1 (pinned 3.14)` (or `Downgraded`),
-  compared by the versions of the interpreter. If only the request changed it is `Pinned Python cpython-3.14`,
+  compared by the versions of the interpreter. If only the request changed it is `Pinned Python /usr/bin/python3.14`,
   and nothing is mentioned if neither changed.
 - The JSON report has the interpreter versions in `python` and the requests in `python_request`.
 
 `uvrev env create` pins the request given with `--python` as well, exactly as given
-(e.g. the path of an interpreter or a range, not only the minor version of the interpreter found).
+(e.g. the path of an interpreter, not only the minor version of the interpreter found).
 Without it, uv chooses its default interpreter and pins its minor version.
 `UV_PYTHON` is ignored, so an environment always uses the version of its `.python-version`.
 
@@ -507,8 +507,8 @@ environments = [
 - All markers of an entry are combined with `and`: separate entries would allow every platform
   that matches only one of them.
 - The Python version is the one of the interpreter the pinned request (`.python-version`) selects:
-  a version is taken as it is (e.g. `3.14` or `3.14.1`, also if it is not installed yet),
-  any other request (a range, an implementation, a path) is found with `uv python find --show-version`.
+  a minor version is taken as it is (e.g. `3.14`, also if it is not installed yet),
+  a path (or any other request of an older environment) is found with `uv python find --show-version`.
 - The versions of the setting `python_versions_extra` (environment variable
   `UVREV_PYTHON_VERSIONS_EXTRA`, see [Settings](#settings)) are added. They need no installed interpreter.
 - Only versions matching `requires-python` are used, as uv rejects the others.
@@ -536,8 +536,8 @@ The lock file is only valid on the platform it was created on.
 The file is ignored by git (`.git/info/exclude`).
 
 - If the environment was created successfully before, `uvrev env create` does nothing.
-  `--python` is **not** applied to the existing environment: uvrev warns if another request is pinned
-  (the texts are compared, ignoring spaces), and `--json` reports the pinned request as `python_request`, the version of
+  `--python` is **not** applied to the existing environment: uvrev warns if another request is pinned,
+  and `--json` reports the pinned request as `python_request`, the version of
   its interpreter as `python` and `"created": false`.
   Change it with `uvrev upgrade-python`.
 - If the folder exists without the file (e.g. an aborted `uvrev env create`), it fails.

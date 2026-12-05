@@ -16,7 +16,6 @@ from platformdirs import user_data_path
 
 from . import constants
 from .interpreter import pinnable_interpreter
-from .parser import absolute_python_request, is_python_path
 from .reporting import (
     get_runner_or_default,
     get_services,
@@ -159,15 +158,19 @@ def python_request_callback(
 ) -> str | None:
     """The Python request to pin for the one given by the user.
 
-    A relative path of an interpreter refers to the working directory, and the
-    interpreter a launcher starts is pinned instead of it (``pinnable_interpreter``).
+    It is a minor version or the absolute path of an interpreter. For a path,
+    the interpreter a launcher starts is pinned instead (``pinnable_interpreter``).
     An empty request is no request (None), like a missing one.
+
+    Raises:
+        click.BadParameter: For any other request.
     """
     if value is None or value == "":
         return None
-    if not is_python_path(value):
+    if constants.PYTHON_MINOR_VERSION.fullmatch(value):
         return value
-    python = Path(absolute_python_request(value, Path.cwd()))
+    if not Path(value).is_absolute():
+        raise click.BadParameter(constants.PYTHON_REQUEST_HINT.format(request=value))
     return str(
-        pinnable_interpreter(python, get_runner_or_default(ctx), get_timings(ctx))
+        pinnable_interpreter(Path(value), get_runner_or_default(ctx), get_timings(ctx))
     )

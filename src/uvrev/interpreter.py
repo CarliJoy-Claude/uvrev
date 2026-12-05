@@ -10,7 +10,7 @@ Pinning a request is a step of a change (``operations.py``).
 import subprocess
 from pathlib import Path
 
-from packaging.version import InvalidVersion, Version
+from packaging.version import Version
 
 from . import constants
 from .commands import execute, uv
@@ -98,8 +98,9 @@ def update_python_lock(project: UVRevProject) -> None:
 def python_request(project: UVRevProject) -> str | None:
     """The Python request pinned for the environment (``.python-version``).
 
-    It is what was given to ``uv python pin``: a version, but also a range,
-    an implementation or a path. None if nothing is pinned.
+    It is what was given to ``uv python pin``: a minor version or a path
+    (environments of older versions of uvrev can have any request of uv).
+    None if nothing is pinned.
     """
     if not project.python_version_path.is_file():
         return None
@@ -109,40 +110,21 @@ def python_request(project: UVRevProject) -> str | None:
 def pinned_minor_version(project: UVRevProject) -> str:
     """The minor version (e.g. "3.14") of the interpreter the pinned request selects.
 
-    A request that is a version gives it directly, also if the interpreter
+    A request that is a minor version gives it directly, also if the interpreter
     is not installed yet (uv installs it with the next sync). Any other
-    request (a range, an implementation, a path, or none pinned) is resolved
-    by uv in the folder of the environment, like the following uv commands.
+    request (a path, or none pinned) is resolved by uv in the folder of the
+    environment, like the following uv commands.
 
     Raises:
         SubprocessFailure: If uv finds no interpreter for the request.
     """
     request = python_request(project)
-    if request is not None:
-        version = minor_version(request)
-        if version is not None:
-            return version
+    if request is not None and constants.PYTHON_MINOR_VERSION.fullmatch(request):
+        return request
     found = Version(
         uv("python", "find", "--show-version", project=project, capture_output=True)
     )
     return f"{found.major}.{found.minor}"
-
-
-def minor_version(request: str) -> str | None:
-    """The minor version of a request that is a version, None for other requests
-
-    >>> minor_version("3.14"), minor_version("3.14.1"), minor_version("3.15.0a1")
-    ('3.14', '3.14', '3.15')
-    >>> minor_version("3"), minor_version(">=3.12"), minor_version("pypy@3.11")
-    (None, None, None)
-    """
-    try:
-        version = Version(request)
-    except InvalidVersion:
-        return None
-    if len(version.release) < 2:  # noqa: PLR2004 - major.minor
-        return None
-    return f"{version.major}.{version.minor}"
 
 
 def python_message(
@@ -166,8 +148,9 @@ def python_message(
         'Upgraded Python: 3.13.9 → 3.14.1 (pinned 3.14)'
         >>> python_message("3.12", old, ("3.12", Version("3.12.3")))
         'Downgraded Python: 3.13.9 → 3.12.3 (pinned 3.12)'
-        >>> python_message("cpython-3.13", old, ("cpython-3.13", Version("3.13.9")))
-        'Pinned Python cpython-3.13'
+        >>> path = "/usr/bin/python3.13"
+        >>> python_message(path, old, (path, Version("3.13.9")))
+        'Pinned Python /usr/bin/python3.13'
         >>> python_message("3.13", (None, None), ("3.13", Version("3.13.9")))
         'Pinned Python 3.13'
         >>> python_message("3.13", old, old)

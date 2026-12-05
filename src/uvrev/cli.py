@@ -38,7 +38,6 @@ from .options import (
     python_request_callback,
     verify_option,
 )
-from .parser import same_python_request
 from .protection import protect as protect_venv, writable_venv
 from .repair import RepairResult, mark_unprotected, repair
 from .report import (
@@ -121,9 +120,8 @@ def env_create_error_report(ctx: click.Context, message: str) -> EnvCreateReport
     "--python",
     default=None,
     callback=python_request_callback,
-    help="Python request (e.g. 3.14, '>=3.13,<3.15', cpython-3.14 or the path "
-    "of an interpreter like /usr/bin/python3.14), if not given uv chooses its "
-    "default interpreter",
+    help="Python version (e.g. 3.14) or absolute path of an interpreter "
+    "(e.g. /usr/bin/python3.14), if not given uv chooses its default interpreter",
 )
 @click.option(
     "--force",
@@ -161,7 +159,7 @@ def env_create(
     else:
         success(f"Project '{project_name}' already exists at {project.project_path}")
         pinned = python_request(project)
-        if python is not None and not same_python_request(python, pinned):
+        if python is not None and python != pinned:
             warning(
                 f"Project '{project_name}' has Python {pinned} pinned, "
                 f"--python {python} is ignored. "
@@ -231,9 +229,8 @@ def env_list() -> None:
     "--python",
     default=None,
     callback=python_request_callback,
-    help="Python request for 'uv python pin' (e.g. 3.14, '>=3.13,<3.15', "
-    "cpython-3.14 or the path of an interpreter like /usr/bin/python3.14), "
-    "pinned before the packages are added",
+    help="Python version (e.g. 3.14) or absolute path of an interpreter "
+    "(e.g. /usr/bin/python3.14), pinned before the packages are added",
 )
 @env_option
 @json_option
@@ -335,9 +332,8 @@ def sync(
     "--python",
     default=None,
     callback=python_request_callback,
-    help="Python request for 'uv python pin' (e.g. 3.14, '>=3.13,<3.15', "
-    "cpython-3.14 or the path of an interpreter like /usr/bin/python3.14), "
-    "pinned before the packages are upgraded",
+    help="Python version (e.g. 3.14) or absolute path of an interpreter "
+    "(e.g. /usr/bin/python3.14), pinned before the packages are upgraded",
 )
 @env_option
 @json_option
@@ -384,9 +380,8 @@ def upgrade_python_cmd(
     """Change the Python of the environment without upgrading packages
 
     Pins REQUEST with 'uv python pin', recreates the virtual environment and
-    updates the locked packages if needed. REQUEST is everything uv accepts:
-    a version (3.14, 3.14.1), a range ('>=3.13,<3.15'), an implementation
-    (cpython-3.14, pypy@3.11) or the path of an interpreter.
+    updates the locked packages if needed. REQUEST is a minor version (3.14)
+    or the absolute path of an interpreter.
     requires-python is not changed, so downgrades work as well, as long as
     REQUEST matches requires-python.
 
@@ -395,7 +390,6 @@ def upgrade_python_cmd(
     \b
     Examples:
         uvrev upgrade-python 3.14
-        uvrev upgrade-python '>=3.13,<3.15'
         uvrev upgrade-python /usr/bin/python3.14    # path of an interpreter
     """
     change = plan_upgrade_python(request)

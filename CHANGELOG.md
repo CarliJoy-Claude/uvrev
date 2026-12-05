@@ -15,6 +15,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Removed
 
+- A Python request given by the user (`env create --python`, `add --python`, `upgrade --python`,
+  `upgrade-python`) is a minor version (`3.14`) or the absolute path of an interpreter. Other requests
+  of `uv python pin` (e.g. `3.14.1`, `'>=3.13,<3.15'`, `cpython-3.14`, a relative path) are refused
+  as usage error (exit code 2). Environments that have such a request pinned keep working.
 - `--dry-run` of `add`, `remove`, `upgrade`, `upgrade-python` and `restore`, and with it the key
   `dry_run` in the `options` of their JSON reports.
 

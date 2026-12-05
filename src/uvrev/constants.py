@@ -22,7 +22,7 @@ INITIAL_COMMIT_MSG: Final[str] = "(rev 0) Initial project creation"
 DEFAULT_BRANCH: Final[str] = "main"
 PYPROJECT_FILE: Final[str] = "pyproject.toml"
 LOCK_FILE: Final[str] = "uv.lock"
-# Python request (e.g. a version or range), written by uv python pin and read by uv
+# Python request (a version or path), written by uv python pin and read by uv
 PYTHON_VERSION_FILE: Final[str] = ".python-version"
 # exact version of the Python interpreter used by the environment, written by uvrev
 PYTHON_VERSION_LOCK_FILE: Final[str] = ".python-version.lock"
@@ -55,6 +55,12 @@ ELAPSED_MESSAGE: Final[str] = "   ⮩ Executed in {seconds:.1f} seconds"
 # The path an interpreter was started by: a launcher (e.g. the trampoline of
 # pixi) reports the interpreter it starts. One line, as the command is shown.
 PRINT_EXECUTABLE: Final[str] = "import sys; print(sys.executable)"
+# a Python request given by the user is a minor version (PYTHON_MINOR_VERSION)
+# or an absolute path
+PYTHON_REQUEST_HINT: Final[str] = (
+    "Give a minor version (e.g. 3.14) or the absolute path of an interpreter "
+    "(e.g. /usr/bin/python3.14), not '{request}'"
+)
 # Prints the version of the running interpreter, PEP 440 compatible
 # (platform.python_version() can be e.g. "3.15.0a1+" which is no valid version)
 # One line, as the command is shown on stderr.
