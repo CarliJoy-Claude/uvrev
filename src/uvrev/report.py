@@ -211,8 +211,8 @@ class Report(CommandReport):
     # repair of the unprotected environment before the change, None if it
     # was not marked as unprotected
     repair: RepairSummary | None
-    # result of verifying the venv after the change, None if it did not run
-    verify: VerifySummary | None
+    # always None: uvrev 0.8 could verify the venv after the change
+    verify: None
     error_message: str | None
 
     @classmethod
@@ -222,8 +222,6 @@ class Report(CommandReport):
         arguments: tuple[str, ...],
         change: RevisionChange,
         options: Mapping[str, Option] | None = None,
-        verify: VerifyResult | None = None,
-        error_message: str | None = None,
         repair: RepairResult | None = None,
     ) -> Self:
         """Build the report of a command that changed the environment.
@@ -233,9 +231,6 @@ class Report(CommandReport):
             arguments: Arguments given to the subcommand.
             change: Outcome of the command.
             options: Options given to the subcommand, e.g. ``{"upgrade_all": True}``.
-            verify: Result of verifying (and fixing) the venv afterwards.
-            error_message: Error that occurred after the change (e.g. the venv
-                could not be fixed), marks the report as failed.
             repair: Repair of the unprotected environment before the change.
 
         Examples:
@@ -259,17 +254,10 @@ class Report(CommandReport):
             {}
             >>> Report.from_change("add", ("numpy",), change, {"upgrade_all": True}).options
             {'upgrade_all': True}
-            >>> report.verify is None
-            True
-            >>> failed = Report.from_change(
-            ...     "add", ("numpy",), change, verify=VerifyResult(), error_message="boom"
-            ... )
-            >>> failed.status, failed.revision, failed.verify.fixed
-            ('error', 2, False)
         """
         return cls(
             schema_version=constants.SCHEMA_VERSION,
-            status="error" if error_message is not None else "success",
+            status="success",
             command=command,
             arguments=arguments,
             options=dict(options or {}),
@@ -287,8 +275,8 @@ class Report(CommandReport):
             python_request=change.python_request.versions().get(constants.PYTHON_NAME),
             environments=EnvironmentsChange.from_diff(change.environments),
             repair=RepairSummary.from_result(repair),
-            verify=VerifySummary.from_result(verify) if verify else None,
-            error_message=error_message,
+            verify=None,
+            error_message=None,
         )
 
     @classmethod
@@ -357,10 +345,14 @@ class Report(CommandReport):
             }
         """
         unchanged = RevisionChange(Revision(0), Revision(0))
-        report = cls.from_change(
-            command, arguments, unchanged, options, error_message=error_message
+        report = cls.from_change(command, arguments, unchanged, options)
+        return replace(
+            report,
+            status="error",
+            revision=revision,
+            previous_revision=revision,
+            error_message=error_message,
         )
-        return replace(report, revision=revision, previous_revision=revision)
 
 
 @dataclass(frozen=True)

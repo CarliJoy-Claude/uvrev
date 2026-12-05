@@ -184,9 +184,6 @@ cache as well, and in all other environments using it ([uv#22979](https://github
 Reinstalling alone would link the changed file again, so the cache entry is removed first.
 Other environments sharing the changed file are only repaired by running `uvrev verify --fix` for them, too.
 
-To verify and fix the environment after every change, pass `--verify` to
-`add`, `remove`, `sync`, `upgrade`, `upgrade-python` and `restore`, or enable `verify_after_change`.
-
 ## Settings
 
 uvrev reads its settings from the `[uvrev]` table of a TOML file in the user config directory,
@@ -209,8 +206,6 @@ compile_bytecode = true
 # besides the version of their interpreter: to prepare an upgrade of Python
 # (see Supported Environments)
 python_versions_extra = ["3.14"]
-# Run `uvrev verify --fix` after every change of an environment
-verify_after_change = false
 ```
 
 Each setting can be overridden by an environment variable, e.g. `UVREV_PROTECT=false`
@@ -328,9 +323,9 @@ uvrev add pandas numpy --json
 | `python_request` | `object \| null` | `old` and `new` pinned Python request (the content of `.python-version`, e.g. `3.14` or `/usr/bin/python3.14`), if it changed. `null` if it did not change. See [Python Version](#python-version). |
 | `environments` | `object \| null` | `old` and `new` markers of `tool.uv.environments` (arrays of strings), if they changed. `null` if they did not change. See [Supported Environments](#supported-environments). |
 | `repair` | `object \| null` | The repair of an environment that was unprotected with `uvrev unprotect`, done before the change: `mode` (always `full`: by the hash of every file, uvrev 0.8 also had `fast`), `packages` (the reinstalled packages), `removed_files` and `regenerated` (`true` if the files of the virtual environment itself were created again). `null` if the environment was not unprotected. See [Hotfixes](#hotfixes-unprotect-and-protect). |
-| `verify` | `object \| null` | The result of verifying the venv after the change (`--verify` or the setting `verify_after_change`): `problems`, `remaining_problems` and `fixed` like in the [report of `uvrev verify`](#reports-of-other-commands). `null` if it did not run. If problems remain, `status` is `"error"`, but the other fields still describe the change that was made. |
+| `verify` | `null` | Always `null`. uvrev 0.8 could verify the venv after the change (`--verify`), use `uvrev verify --fix` instead. |
 | `error_message` | `string \| null` | The error, if `status` is `"error"`. |
-| `timings` | `array[object]` | The time each executed command (`cmd` starts with `$ `) and each longer step (e.g. `check_files()`, the check of the files of `--verify`) took, in the order they finished, in `seconds`. The last entry, `main()`, is the time of the whole uvrev command. On stderr every command and step is followed by `⮩ Executed in 3.5 seconds`, only `main()` is not shown. The command of `uvrev run` and the tool of `uvrev tool run` are not timed, so their output is the last. Reports of failures and of the other commands contain `timings` as well. |
+| `timings` | `array[object]` | The time each executed command (`cmd` starts with `$ `) and each longer step (e.g. `check_files()`, the check of the files of `uvrev verify`) took, in the order they finished, in `seconds`. The last entry, `main()`, is the time of the whole uvrev command. On stderr every command and step is followed by `⮩ Executed in 3.5 seconds`, only `main()` is not shown. The command of `uvrev run` and the tool of `uvrev tool run` are not timed, so their output is the last. Reports of failures and of the other commands contain `timings` as well. |
 
 All package names are [normalized](https://packaging.python.org/en/latest/specifications/name-normalization/) and sorted.
 

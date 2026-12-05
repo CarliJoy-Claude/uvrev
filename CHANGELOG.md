@@ -15,6 +15,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Removed
 
+- `--verify`/`--no-verify` of `add`, `remove`, `sync`, `upgrade`, `upgrade-python` and `restore`, and
+  the setting `verify_after_change` (a value that is still set is ignored with a warning): run
+  `uvrev verify --fix` after the change instead. `verify` of the change report is always `null`.
 - `uvrev env fix`: it marked environments of uvrev versions before 0.4 as created successfully.
   Mark them with uvrev 0.8 before upgrading. The hints for an environment that was not created
   successfully name `uvrev env create --force` instead.

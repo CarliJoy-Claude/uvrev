@@ -41,7 +41,6 @@ from .revisions import (
     restore_files,
 )
 from .types import Revision, UVRevProject
-from .verify import Verifier, VerifyResult
 
 
 @dataclass(frozen=True)
@@ -53,8 +52,6 @@ class Outcome:
     # repair of the unprotected environment before the change, None if it was
     # not marked as unprotected
     repaired: RepairResult | None = None
-    # result of verifying (and fixing) the venv afterwards, None if it did not run
-    verified: VerifyResult | None = None
 
 
 type UvCall = tuple[str, ...]
@@ -232,27 +229,22 @@ def commit(project: UVRevProject, change: Change) -> RevisionChange:
     return create_revision(project, message)
 
 
-def apply_change(
-    project: UVRevProject,
-    change: Change,
-    verify: Verifier | None = None,
-) -> Outcome:
+def apply_change(project: UVRevProject, change: Change) -> Outcome:
     """Apply a planned change to the environment and create a revision.
 
     An environment that is marked as unprotected (``uvrev unprotect``) is
-    repaired first. Afterwards the venv is verified and fixed, if asked for.
+    repaired first.
 
     Args:
         project: Project to change.
         change: The planned change, see the ``plan_*`` functions.
-        verify: Verifies and fixes the venv afterwards, None to skip.
 
     Returns:
         What was done.
     """
     repaired = repair(project)
     revision_change = commit(project, change)
-    return Outcome(revision_change, repaired, verify(project, True) if verify else None)
+    return Outcome(revision_change, repaired)
 
 
 def list_venv_packages(project: UVRevProject) -> Mapping[NormalizedName, Version]:
@@ -271,9 +263,7 @@ def list_venv_packages(project: UVRevProject) -> Mapping[NormalizedName, Version
     }
 
 
-def sync_packages(
-    project: UVRevProject, clean: bool = False, verify: Verifier | None = None
-) -> Outcome:
+def sync_packages(project: UVRevProject, clean: bool = False) -> Outcome:
     """Sync the virtual environment with the lock file.
 
     As the lock file is not changed, no revision is created.
@@ -285,7 +275,6 @@ def sync_packages(
             This is the way out if the environment can not be repaired
             (it is no longer marked as unprotected afterwards). Running
             processes of the environment lose their files.
-        verify: Verifies and fixes the venv afterwards, None to skip.
 
     Returns:
         What was done. The change contains the installed packages (their
@@ -317,7 +306,7 @@ def sync_packages(
             {constants.PYTHON_NAME: python_after} if python_after else {},
         ),
     )
-    return Outcome(change, repaired, verify(project, True) if verify else None)
+    return Outcome(change, repaired)
 
 
 def list_installed_packages(

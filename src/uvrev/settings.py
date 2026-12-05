@@ -60,7 +60,7 @@ class Settings:
     """Settings of uvrev
 
     >>> Settings(python_versions_extra=("3.14",))
-    Settings(protect=True, chmod_command='chmod', protect_mode='a-w', unprotect_mode='u+w', compile_bytecode=True, python_versions_extra=('3.14',), verify_after_change=False, python_versions_supported='')
+    Settings(protect=True, chmod_command='chmod', protect_mode='a-w', unprotect_mode='u+w', compile_bytecode=True, python_versions_extra=('3.14',), python_versions_supported='', verify_after_change='')
     """
 
     # Make the .venv read-only, so it can only be changed by uvrev
@@ -77,10 +77,9 @@ class Settings:
     # (tool.uv.environments), besides the version of their interpreter: to
     # prepare an upgrade of Python
     python_versions_extra: tuple[str, ...] = ()
-    # Run `uvrev verify --fix` after every change of an environment
-    verify_after_change: bool = False
-    # removed in 0.8, see constants.REMOVED_SETTINGS
+    # removed, see constants.REMOVED_SETTINGS
     python_versions_supported: RemovedSetting = field(default_factory=RemovedSetting)
+    verify_after_change: RemovedSetting = field(default_factory=RemovedSetting)
 
     def __post_init__(self) -> None:
         # frozen dataclass: bypass __setattr__ to store the split versions

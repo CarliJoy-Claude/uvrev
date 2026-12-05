@@ -141,18 +141,6 @@ def json_option[F: Callable[..., Any]](f: F) -> F:
     )(f)
 
 
-def verify_option[F: Callable[..., Any]](f: F) -> F:
-    """Reusable option decorator to verify and fix the venv after a change"""
-
-    return click.option(
-        "--verify/--no-verify",
-        "verify_after",
-        default=None,
-        help="Run 'uvrev verify --fix' afterwards "
-        "(default: setting verify_after_change)",
-    )(f)
-
-
 def python_request_callback(
     ctx: click.Context | None, _param: click.Parameter | None, value: str | None
 ) -> str | None:

@@ -11,7 +11,6 @@ from uvrev.protection import unprotect
 from uvrev.testing_helpers import (
     SAMPLE,
     invoke_with_verify,
-    json_report,
     sample_module,
     unfixable,
     writable_paths,
@@ -383,94 +382,6 @@ class TestCli:
         assert result.exit_code == 1
         assert "broken.py: modified" in result.output
         assert "1 problem(s) could not be fixed" in result.output
-
-
-class TestVerifyAfterChange:
-    def test_option(self, invoke: Invoker, synced_project: UVRevProject) -> None:
-        unprotect(synced_project)
-        sample_module(synced_project).write_text("print('changed')")
-
-        result = invoke("sync", "--verify", "--json")
-
-        assert result.exit_code == 0
-        # stdout only contains the report
-        report = json_report(result)
-        assert "--reinstall-package=sampleproject" in result.stderr
-        assert "changed" not in sample_module(synced_project).read_text()
-        # the report shows what verify found and repaired
-        assert report["verify"] == {
-            "problems": [
-                {
-                    "kind": "modified",
-                    "path": str(sample_module(synced_project)),
-                    "package": "sampleproject",
-                    "is_warning": False,
-                }
-            ],
-            "remaining_problems": [],
-            "fixed": True,
-        }
-
-    def test_nothing_to_fix(
-        self, invoke: Invoker, synced_project: UVRevProject
-    ) -> None:
-        report = json_report(invoke("sync", "--verify", "--json"))
-
-        assert report["verify"] == {
-            "problems": [],
-            "remaining_problems": [],
-            "fixed": False,
-        }
-
-    def test_setting(
-        self,
-        invoke: Invoker,
-        synced_project: UVRevProject,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        monkeypatch.setenv("UVREV_VERIFY_AFTER_CHANGE", "true")
-        unprotect(synced_project)
-        sample_module(synced_project).unlink()
-
-        result = invoke("sync")
-
-        assert result.exit_code == 0
-        assert sample_module(synced_project).exists()
-
-    def test_disabled(
-        self,
-        invoke: Invoker,
-        synced_project: UVRevProject,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """--no-verify wins over the setting"""
-        monkeypatch.setenv("UVREV_VERIFY_AFTER_CHANGE", "true")
-        unprotect(synced_project)
-        sample_module(synced_project).unlink()
-
-        result = invoke("sync", "--no-verify", "--json")
-
-        assert result.exit_code == 0
-        assert not sample_module(synced_project).exists()
-        # null: verify did not run
-        assert json_report(result)["verify"] is None
-
-    def test_fails(self, synced_project: UVRevProject) -> None:
-        """Problems that remain fail the command, the report still shows the change"""
-        result = invoke_with_verify(
-            unfixable, "add", "peppercorn", "--verify", "--json"
-        )
-
-        report = json_report(result, exit_code=1)
-        assert "1 problem(s) could not be fixed" in result.stderr
-        assert report["error_message"] == "1 problem(s) could not be fixed"
-        # the revision was created before verifying
-        assert (report["previous_revision"], report["revision"]) == (1, 2)
-        assert report["all_changed_dependencies"] == ["peppercorn"]
-        assert report["verify"]["fixed"] is False
-        assert [p["path"] for p in report["verify"]["remaining_problems"]] == [
-            "broken.py"
-        ]
 
 
 class TestClock:

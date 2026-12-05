@@ -169,8 +169,9 @@ def test_unexpected_error_json(synced_project: UVRevProject) -> None:
     def broken(project: UVRevProject, fix: bool) -> VerifyResult:
         raise RuntimeError("boom")
 
-    result = invoke_with_verify(broken, "sync", "--verify", "--json")
+    result = invoke_with_verify(broken, "verify", "--json")
 
     assert isinstance(result.exception, RuntimeError)
-    report = error_report(result)
+    report = json_report(result, exit_code=1)
     assert report["error_message"] == "RuntimeError: boom"
+    assert report["problems"] == []

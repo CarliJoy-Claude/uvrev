@@ -113,6 +113,7 @@ REMOVED_SETTINGS: Final[Mapping[str, str]] = MappingProxyType(
             "to prepare an upgrade of Python, add the new version to the setting "
             f"python_versions_extra ({PYTHON_VERSIONS_EXTRA_ENV})"
         ),
+        "verify_after_change": "run 'uvrev verify --fix' after a change instead",
     }
 )
 PYTHON_MINOR_VERSION: Final[re.Pattern[str]] = re.compile(r"\d+\.\d+")

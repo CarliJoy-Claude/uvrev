@@ -35,7 +35,6 @@ from .options import (
     json_option,
     named_project,
     python_request_callback,
-    verify_option,
 )
 from .protection import protect as protect_venv, writable_venv
 from .repair import RepairResult, mark_unprotected, repair
@@ -60,7 +59,6 @@ from .reporting import (
     not_fixed,
     report_header,
     report_outcome,
-    verifier,
 )
 from .revisions import show_history
 from .terminal import fatal_error, success, warning
@@ -207,14 +205,12 @@ def env_list() -> None:
 )
 @env_option
 @json_option
-@verify_option
 def add(
     project: UVRevProject,
     packages: tuple[str, ...],
     upgrade_all: bool,
     python: str | None,
     as_json: bool,
-    verify_after: bool | None,
 ) -> None:
     """Add packages to the current project
 
@@ -226,7 +222,7 @@ def add(
         uvrev add --python /usr/bin/python3.14 pandas    # ... to this interpreter
     """
     change = plan_add(packages, upgrade_all, python)
-    outcome = apply_change(project, change, verifier(project, verify_after))
+    outcome = apply_change(project, change)
     report_outcome(outcome, as_json)
     if outcome.change.created:
         success(f"Created revision {outcome.change.revision}")
@@ -242,13 +238,11 @@ def add(
 )
 @env_option
 @json_option
-@verify_option
 def remove(
     project: UVRevProject,
     packages: tuple[str, ...],
     ignore_missing: bool,
     as_json: bool,
-    verify_after: bool | None,
 ) -> None:
     """Remove packages from the current project
 
@@ -262,7 +256,7 @@ def remove(
         if missing:
             warning(f"Not a dependency, skipped: {', '.join(missing)}")
     change = plan_remove(packages)
-    outcome = apply_change(project, change, verifier(project, verify_after))
+    outcome = apply_change(project, change)
     report_outcome(outcome, as_json)
     if outcome.change.created:
         success(
@@ -282,10 +276,7 @@ def remove(
 )
 @env_option
 @json_option
-@verify_option
-def sync(
-    project: UVRevProject, clean: bool, as_json: bool, verify_after: bool | None
-) -> None:
+def sync(project: UVRevProject, clean: bool, as_json: bool) -> None:
     """Sync project dependencies
 
     With --json the changes of the installed packages are reported.
@@ -294,7 +285,7 @@ def sync(
     the cache of uv (all of it) and the virtual environment and installs
     everything again.
     """
-    outcome = sync_packages(project, clean, verifier(project, verify_after))
+    outcome = sync_packages(project, clean)
     report_outcome(outcome, as_json)
     success("Sync complete.")
 
@@ -310,13 +301,11 @@ def sync(
 )
 @env_option
 @json_option
-@verify_option
 def upgrade(
     project: UVRevProject,
     packages: tuple[str, ...],
     python: str | None,
     as_json: bool,
-    verify_after: bool | None,
 ) -> None:
     """Upgrade packages or all dependencies if no packages specified
 
@@ -328,7 +317,7 @@ def upgrade(
         uvrev upgrade --python /usr/bin/python3.14    # ... to this interpreter
     """
     change = plan_upgrade(packages, python)
-    outcome = apply_change(project, change, verifier(project, verify_after))
+    outcome = apply_change(project, change)
     report_outcome(outcome, as_json)
     revision = outcome.change.revision
     if not outcome.change.created:
@@ -343,12 +332,10 @@ def upgrade(
 @click.argument("request", metavar="REQUEST", callback=python_request_callback)
 @env_option
 @json_option
-@verify_option
 def upgrade_python_cmd(
     project: UVRevProject,
     request: str,
     as_json: bool,
-    verify_after: bool | None,
 ) -> None:
     """Change the Python of the environment without upgrading packages
 
@@ -366,7 +353,7 @@ def upgrade_python_cmd(
         uvrev upgrade-python /usr/bin/python3.14    # path of an interpreter
     """
     change = plan_upgrade_python(request)
-    outcome = apply_change(project, change, verifier(project, verify_after))
+    outcome = apply_change(project, change)
     report_outcome(outcome, as_json)
     if not outcome.change.created:
         success(f"Python {request} is already used.")
@@ -402,12 +389,10 @@ def history(project: UVRevProject) -> None:
 @click.argument("revision", type=int)
 @env_option
 @json_option
-@verify_option
 def restore(
     project: UVRevProject,
     revision: Revision,
     as_json: bool,
-    verify_after: bool | None,
 ) -> None:
     """Restore project to a specific revision
 
@@ -416,7 +401,7 @@ def restore(
         uvrev restore 3
     """
     change = plan_restore(revision)
-    outcome = apply_change(project, change, verifier(project, verify_after))
+    outcome = apply_change(project, change)
     report_outcome(outcome, as_json)
     success(f"Restored to revision {revision}")
 

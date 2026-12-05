@@ -243,12 +243,11 @@ class TestVerify:
 class TestTimings:
     def test_change(self, invoke: Invoker, synced_project: UVRevProject) -> None:
         """The commands and steps of a change, the whole command is last"""
-        result = invoke("add", "peppercorn", "--verify", "--json")
+        result = invoke("add", "peppercorn", "--json")
 
         assert result.exit_code == 0, result.output
         names = [entry["cmd"] for entry in json.loads(result.stdout)["timings"]]
         assert "$ uv add --raw 'peppercorn>=0'" in names
-        assert "check_files()" in names
         assert names[-1] == "main()"
         # main() is only in the JSON: one time line for each command and step
         assert result.stderr.count("⮩ Executed in") == len(names) - 1

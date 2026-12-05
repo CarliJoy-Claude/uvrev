@@ -356,49 +356,18 @@ def echo_problems(problems: tuple[Problem, ...], err: bool = False) -> None:
         click.secho(f"❌ {problem}", fg="red", err=err)
 
 
-def verifier(project: UVRevProject, verify_after: bool | None) -> Verifier | None:
-    """The service that verifies and fixes the venv after a change.
-
-    Args:
-        project: Project with the settings.
-        verify_after: Value of ``--verify`` / ``--no-verify``, None to use the
-            setting ``verify_after_change``.
-
-    Returns:
-        None if the venv is not to be verified.
-    """
-    if verify_after is None:
-        verify_after = project.settings.verify_after_change
-    return get_services(click.get_current_context()).verify if verify_after else None
-
-
 def report_outcome(outcome: Outcome, as_json: bool) -> None:
-    """Show what a command did to an environment.
+    """Print the JSON report of what a command did to an environment (--json).
 
-    The problems left after verifying the venv are shown and the JSON report
-    is printed with --json. Failures of the command itself are reported by
-    ReportingCommand.
-
-    If the venv could not be fixed, the report contains the change (which is
-    done) with status "error" and the program exits with exit code 1.
+    Failures of the command itself are reported by ReportingCommand.
     """
-    ctx = click.get_current_context()
-    message = None
-    if outcome.verified is not None:
-        # stdout may contain the JSON report
-        echo_problems(outcome.verified.remaining, err=True)
-        if outcome.verified.remaining:
-            message = not_fixed(outcome.verified.remaining)
     if as_json:
+        ctx = click.get_current_context()
         report = Report.from_change(
             report_command(ctx),
             report_arguments(ctx),
             outcome.change,
             report_options(ctx),
-            outcome.verified,
-            message,
             outcome.repaired,
         )
         emit_report(report)
-    if message is not None:
-        fatal_error(message)
