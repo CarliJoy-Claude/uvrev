@@ -11,7 +11,7 @@ from uvrev.settings import Settings, load_settings
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from uvrev.testing_helpers import Invoker
+    from uvrev._testing_helpers import Invoker
 
 
 def write(path: Path, content: str) -> Path:

@@ -10,6 +10,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from uvrev._testing_helpers import (
+    SAMPLE,
+    json_report,
+    sample_module,
+    uncommitted,
+    writable_paths,
+)
 from uvrev.exceptions import SubprocessFailure
 from uvrev.marker import Marker, read_marker, write_marker
 from uvrev.protection import protect, unprotect, writable_venv
@@ -20,20 +27,13 @@ from uvrev.repair import (
     repair,
 )
 from uvrev.settings import Settings
-from uvrev.testing_helpers import (
-    SAMPLE,
-    json_report,
-    sample_module,
-    uncommitted,
-    writable_paths,
-)
 from uvrev.types import UVRevProject
 from uvrev.verify import Problem, find_problems, verify
 
 if TYPE_CHECKING:
+    from uvrev._testing_helpers import Invoker
     from uvrev.commands import TimingLog
     from uvrev.marker import MarkerState
-    from uvrev.testing_helpers import Invoker
     from uvrev.types import Runner
 
 

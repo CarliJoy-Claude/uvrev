@@ -7,16 +7,16 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from uvrev._testing_helpers import invoke_with_verify, json_report, uncommitted
 from uvrev.commands import git, uv
 from uvrev.exceptions import CommandNotFoundError
-from uvrev.testing_helpers import invoke_with_verify, json_report, uncommitted
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from click.testing import Result
 
-    from uvrev.testing_helpers import Invoker
+    from uvrev._testing_helpers import Invoker
     from uvrev.types import UVRevProject
     from uvrev.verify import VerifyResult
 

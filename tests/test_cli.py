@@ -13,13 +13,7 @@ from packaging.utils import canonicalize_name
 from packaging.version import Version
 
 from uvrev import constants, environment
-from uvrev.cli import cli
-from uvrev.commands import git
-from uvrev.io import read_pyproject
-from uvrev.parser import parse_uv_lock_packages
-from uvrev.revisions import show_history
-from uvrev.settings import Settings
-from uvrev.testing_helpers import (
+from uvrev._testing_helpers import (
     NO_CHANGES,
     create_fake_env,
     json_report,
@@ -27,6 +21,12 @@ from uvrev.testing_helpers import (
     uncommitted,
     writable_paths,
 )
+from uvrev.cli import cli
+from uvrev.commands import git
+from uvrev.io import read_pyproject
+from uvrev.parser import parse_uv_lock_packages
+from uvrev.revisions import show_history
+from uvrev.settings import Settings
 from uvrev.types import UVRevProject
 
 if TYPE_CHECKING:
@@ -35,8 +35,8 @@ if TYPE_CHECKING:
 
     from click.testing import Result
 
+    from uvrev._testing_helpers import Invoker
     from uvrev.commands import TimingLog
-    from uvrev.testing_helpers import Invoker
     from uvrev.types import Runner
 
 

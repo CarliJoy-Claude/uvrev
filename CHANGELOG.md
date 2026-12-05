@@ -4,13 +4,6 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
-
-### Changed
-
-- The package contains the module `uvrev.testing_helpers`: helpers for the tests of uvrev,
-  which run with `--import-mode=importlib` now. It is no API, uvrev itself never imports it.
-
 ## [0.8] (2026-12-05)
 
 ### Added
@@ -344,7 +337,6 @@ First real release.
 - `uvrev history` shows the revisions and `uvrev restore` goes back to a previous one.
 - `uvrev path` shows the location of an environment.
 
-[Unreleased]: https://gitlab.com/Kound/uvrev/-/compare/0.8...main
 [0.8]: https://gitlab.com/Kound/uvrev/-/compare/0.7.2...0.8
 [0.7.2]: https://gitlab.com/Kound/uvrev/-/compare/0.7.1...0.7.2
 [0.7.1]: https://gitlab.com/Kound/uvrev/-/compare/0.7...0.7.1

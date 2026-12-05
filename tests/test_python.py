@@ -10,6 +10,7 @@ import pytest
 from packaging.version import Version
 
 from uvrev import constants, environment, operations, revisions
+from uvrev._testing_helpers import json_report, uncommitted
 from uvrev.commands import git
 from uvrev.exceptions import SubprocessFailure
 from uvrev.interpreter import get_python_version, pinned_minor_version
@@ -17,14 +18,13 @@ from uvrev.io import read_pyproject
 from uvrev.options import python_request_callback
 from uvrev.protection import unprotect
 from uvrev.settings import Settings
-from uvrev.testing_helpers import json_report, uncommitted
 from uvrev.types import UVRevProject
 
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from uvrev._testing_helpers import Invoker
     from uvrev.commands import TimingLog
-    from uvrev.testing_helpers import Invoker
     from uvrev.types import Runner
 
 

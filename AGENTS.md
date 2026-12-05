@@ -114,7 +114,7 @@ project folder. Environments are uv projects with `[tool.uv] package = false`.
   `settings`, `terminal`, `commands`, then the domain (`parser`, `differ`,
   `io`, `marker`, `protection`, `verify`, `repair`, `interpreter`, `revisions`,
   `environment`, `operations`, `tool`), then `report`, `reporting`,
-  `options` and `cli`. `testing_helpers` is on top: only the tests import it
+  `options` and `cli`. `_testing_helpers` is on top: only the tests import it
   (`tests/test_layers.py`).
 
 ## Testing
@@ -169,7 +169,8 @@ project folder. Environments are uv projects with `[tool.uv] package = false`.
   (https://docs.pytest.org/en/stable/explanation/pythonpath.html).
   - Prefer fixtures (`conftest.py`) over imported helpers.
   - Plain helpers, types and constants that several test modules share are in
-    `src/uvrev/testing_helpers.py`. A helper used by one test module stays in it.
+    `src/uvrev/_testing_helpers.py` (private: no API of uvrev). A helper used
+    by one test module stays in it.
   - A test module imports from the tests only types, with relative imports
     (`from .conftest import ...`, `tests/__init__.py` makes it a package).
   - Every import used only in annotations goes behind `if TYPE_CHECKING:`,

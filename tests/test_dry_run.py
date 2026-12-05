@@ -5,19 +5,19 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from uvrev import operations, revisions
-from uvrev.commands import git
-from uvrev.interpreter import preview_python
-from uvrev.testing_helpers import (
+from uvrev._testing_helpers import (
     NO_CHANGES,
     json_report,
     permissions,
     uncommitted,
 )
+from uvrev.commands import git
+from uvrev.interpreter import preview_python
 
 if TYPE_CHECKING:
     from click.testing import Result
 
-    from uvrev.testing_helpers import Invoker
+    from uvrev._testing_helpers import Invoker
     from uvrev.types import UVRevProject
 
 

@@ -1,10 +1,10 @@
 """Rules for the imports between the modules of uvrev and its tests.
 
 - The lowest modules stay free of imports of other uvrev modules.
-- ``testing_helpers`` is only imported by the tests.
+- ``_testing_helpers`` is only imported by the tests.
 - The tests run with ``--import-mode=importlib``: a test module imports nothing
   of the tests at runtime, only types for type checkers (relative imports
-  behind ``if TYPE_CHECKING:``). Shared helpers are in ``uvrev.testing_helpers``,
+  behind ``if TYPE_CHECKING:``). Shared helpers are in ``uvrev._testing_helpers``,
   fixtures in ``conftest.py``.
 """
 
@@ -20,7 +20,7 @@ import uvrev
 
 PACKAGE: Final[Path] = Path(uvrev.__file__).parent
 TESTS: Final[Path] = Path(__file__).parent
-TESTING_HELPERS: Final[str] = "testing_helpers"
+TESTING_HELPERS: Final[str] = "_testing_helpers"
 
 
 def is_type_checking(node: ast.stmt) -> bool:
@@ -174,7 +174,7 @@ def test_uvrev_modules(source: str, found: list[str]) -> None:
             "def f():\n    from conftest import a", ["conftest"], id="function"
         ),
         pytest.param("if TYPE_CHECKING:\n    from .conftest import a", [], id="types"),
-        pytest.param("from uvrev.testing_helpers import a\nimport os", [], id="other"),
+        pytest.param("from uvrev._testing_helpers import a\nimport os", [], id="other"),
     ],
 )
 def test_imported_test_modules(source: str, found: list[str]) -> None:

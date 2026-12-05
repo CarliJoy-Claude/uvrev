@@ -17,8 +17,8 @@ from uvrev.types import UVRevProject
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from uvrev._testing_helpers import Invoker
     from uvrev.commands import TimingLog
-    from uvrev.testing_helpers import Invoker
     from uvrev.types import Runner
 
 

@@ -6,13 +6,13 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from uvrev._testing_helpers import json_report, uncommitted
 from uvrev.commands import git, uv
 from uvrev.io import read_pyproject, write_pyproject
 from uvrev.parser import any_version, parse_pyproject_deps
-from uvrev.testing_helpers import json_report, uncommitted
 
 if TYPE_CHECKING:
-    from uvrev.testing_helpers import Invoker
+    from uvrev._testing_helpers import Invoker
     from uvrev.types import UVRevProject
 
 

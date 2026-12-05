@@ -23,12 +23,12 @@ import pytest
 from click.testing import CliRunner
 
 from uvrev import constants
+from uvrev._testing_helpers import writable_paths
 from uvrev.cli import cli
 from uvrev.commands import SubprocessRunner, TimingLog
 from uvrev.protection import unprotect_venv
 from uvrev.reporting import Services
 from uvrev.settings import Settings, load_settings
-from uvrev.testing_helpers import writable_paths
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping

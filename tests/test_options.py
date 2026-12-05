@@ -9,8 +9,8 @@ import click
 import pytest
 
 from uvrev import constants
+from uvrev._testing_helpers import create_fake_env
 from uvrev.options import env_option_callback, get_base_dir
-from uvrev.testing_helpers import create_fake_env
 
 if TYPE_CHECKING:
     from pathlib import Path

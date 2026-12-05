@@ -7,8 +7,7 @@ from typing import TYPE_CHECKING, Final
 import pytest
 
 from uvrev import operations
-from uvrev.protection import unprotect
-from uvrev.testing_helpers import (
+from uvrev._testing_helpers import (
     SAMPLE,
     invoke_with_verify,
     json_report,
@@ -16,11 +15,12 @@ from uvrev.testing_helpers import (
     unfixable,
     writable_paths,
 )
+from uvrev.protection import unprotect
 from uvrev.verify import Problem, VerifyResult, file_hash, find_problems, verify
 
 if TYPE_CHECKING:
+    from uvrev._testing_helpers import Invoker
     from uvrev.commands import TimingLog
-    from uvrev.testing_helpers import Invoker
     from uvrev.types import UVRevProject
 
 

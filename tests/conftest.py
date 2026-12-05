@@ -12,15 +12,15 @@ import pytest
 from platformdirs import user_cache_path, user_data_path
 
 from uvrev import constants, environment, operations, revisions
+from uvrev._testing_helpers import invoke_cli
 from uvrev.commands import SubprocessRunner, TimingLog
 from uvrev.settings import Settings
-from uvrev.testing_helpers import invoke_cli
 from uvrev.types import UVRevProject
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping
 
-    from uvrev.testing_helpers import Invoker
+    from uvrev._testing_helpers import Invoker
     from uvrev.types import Runner
 
 # platformdirs folders of uvrev, isolated in tmp_path by isolate_settings

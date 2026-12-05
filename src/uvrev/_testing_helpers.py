@@ -1,5 +1,7 @@
 """Helpers for the tests of uvrev: never imported by uvrev itself.
 
+Private: no API of uvrev, it can change with any release.
+
 Plain functions, types and constants that several test modules share.
 Fixtures stay in ``tests/conftest.py`` (they can use these helpers); a helper
 used by only one test module stays in it.

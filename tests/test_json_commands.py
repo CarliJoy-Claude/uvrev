@@ -7,20 +7,20 @@ from typing import TYPE_CHECKING
 
 import click
 
-from uvrev.protection import unprotect
-from uvrev.testing_helpers import (
+from uvrev._testing_helpers import (
     invoke_with_verify,
     json_report,
     sample_module,
     unfixable,
 )
+from uvrev.protection import unprotect
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     import pytest
 
-    from uvrev.testing_helpers import Invoker
+    from uvrev._testing_helpers import Invoker
     from uvrev.types import UVRevProject
     from uvrev.verify import VerifyResult
 
