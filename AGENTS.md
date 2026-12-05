@@ -139,18 +139,22 @@ project folder. Environments are uv projects with `[tool.uv] package = false`.
   ignores file permissions. Tests that change a protected venv must make it
   writable first. Tests that check denied writes are skipped as root.
   To run the tests like CI locally, use a normal user as well.
-- Tests use `UV_LINK_MODE=copy` (`tests/conftest.py`), so they never change
-  the real uv cache. A test that needs uv's default hardlinks must use a
-  private cache (`UV_CACHE_DIR` in `tmp_path`).
-- With pytest-xdist, every worker has its own uv cache (`uv_folders` in
-  `tests/conftest.py`): a repair removes the package it reinstalls from the
-  cache (`uv cache clean --force`), which broke the installs of the same
-  package in other workers. Without xdist, the tests use the cache of the user.
-  Tests must not share any other state across workers either (only `tmp_path`).
-- The tests run under `uv run`, which holds a shared lock on the uv cache:
-  a uv command that needs an exclusive lock (e.g. `uv cache clean` without
-  `--force`) waits forever. Run long test commands with a timeout.
-- Integration tests use the uv cache and PyPI (`tests/data/sample`,
+- The tests never use the uv cache of the user: every test session, and
+  with pytest-xdist every worker, has its own cache in the base temp folder
+  (`uv_folders` in `tests/conftest.py`). A repair removes the package it
+  reinstalls from the cache (`uv cache clean --force`): in the cache of the
+  user, and in a cache shared by the workers, where it broke the installs of
+  the same package. Tests must not share any other state across workers
+  either (only `tmp_path`).
+- Tests use `UV_LINK_MODE=copy` (`tests/conftest.py`), so a test that changes
+  a file in a venv does not change the cache the following tests install from.
+  A test that needs uv's default hardlinks must use a cache of its own
+  (`UV_CACHE_DIR` in `tmp_path`).
+- The tests run under `uv run`, which holds a shared lock on the uv cache of
+  the user: a uv command on that cache that needs an exclusive lock (e.g.
+  `uv cache clean` without `--force`) waits forever. Run long test commands
+  with a timeout.
+- Integration tests download from PyPI into the cache of the tests (`tests/data/sample`,
   `tests/data/upgradeable`). The `uv.lock` of `tests/data/sample` does not
   match its `pyproject.toml`: run `uv lock` before using `--locked`.
 - The `uv.lock` of `tests/data/upgradeable` requires Python 3.14: tests must not

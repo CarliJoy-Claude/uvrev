@@ -54,7 +54,6 @@ def fix_env(monkeypatch: pytest.MonkeyPatch) -> None:
 # folders of uv that are kept while the XDG folders are isolated
 UV_FOLDERS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
     {
-        "UV_CACHE_DIR": ("cache", "dir"),
         "UV_PYTHON_INSTALL_DIR": ("python", "dir"),
     }
 )
@@ -62,11 +61,13 @@ UV_FOLDERS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
 
 @pytest.fixture(scope="session")
 def uv_folders(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]:
-    """The cache and the managed Pythons of uv, before the XDG folders are isolated
+    """The folders of uv for the tests, found before the XDG folders are isolated
 
-    Every worker of pytest-xdist gets its own cache: a repair removes the
-    package it reinstalls from the cache (``uv cache clean --force``), also
-    while another worker installs it.
+    The managed Pythons of the user, and a cache of their own: the tests never
+    change the cache of the user (a repair removes the package it reinstalls
+    from the cache, ``uv cache clean --force``). Every worker of pytest-xdist
+    has its own base folder, so its own cache, as such a repair would break
+    the installs of the same package in other workers.
     """
     folders = {
         name: subprocess.run(
@@ -74,10 +75,7 @@ def uv_folders(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]:
         ).stdout.strip()
         for name, args in UV_FOLDERS.items()
     }
-    # set in the workers of pytest-xdist (its fixture worker_id is missing
-    # if the tests run without the plugin: -p no:xdist)
-    if os.environ.get("PYTEST_XDIST_WORKER", ""):
-        folders["UV_CACHE_DIR"] = str(tmp_path_factory.getbasetemp() / "uv-cache")
+    folders["UV_CACHE_DIR"] = str(tmp_path_factory.getbasetemp() / "uv-cache")
     return folders
 
 
@@ -94,9 +92,8 @@ def isolate_settings(
     ``get_cache_dir()``) point into ``tmp_path``.
 
     uv derives its cache and the folder of its managed Pythons from the XDG
-    folders as well: they are kept, so the tests use the cache (tests that
-    need a private one set ``UV_CACHE_DIR`` themselves) and find the same
-    Pythons as the user.
+    folders as well: the tests find the same Pythons as the user, and use a
+    cache of their own (``uv_folders``).
 
     Returns:
         Path of the (not yet existing) settings file
