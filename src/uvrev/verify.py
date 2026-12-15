@@ -22,7 +22,7 @@ from typing import Literal, override
 from packaging.utils import NormalizedName, canonicalize_name
 
 from . import constants
-from .commands import execute, step, uv
+from .commands import step, uv
 from .exceptions import SubprocessFailure
 from .io import read_pyproject
 from .marker import remove_marker, touch, wait_for_clock
@@ -253,12 +253,10 @@ def find_problems(project: UVRevProject) -> tuple[Problem, ...]:
     return tuple(problems)
 
 
-def sync_bytecode(project: UVRevProject) -> tuple[Path, ...]:
-    """Bring the bytecode of the venv in sync with its sources.
+def remove_orphaned_bytecode(project: UVRevProject) -> tuple[Path, ...]:
+    """Remove the bytecode of the venv whose source does not exist.
 
-    Bytecode without source is removed. The rest is compiled (if the setting
-    ``compile_bytecode`` is enabled), as a protected venv can not cache it later.
-    Python only compiles files whose bytecode is missing or outdated.
+    The rest is compiled by ``uv sync`` (setting ``compile_bytecode``).
 
     Returns:
         The removed files.
@@ -269,12 +267,6 @@ def sync_bytecode(project: UVRevProject) -> tuple[Path, ...]:
         if source is not None and not source.exists():
             path.unlink()
             removed.append(path)
-    python = project.interpreter
-    if project.settings.compile_bytecode and python is not None:
-        cmd = (str(python), "-m", "compileall", "-q", *map(str, project.site_packages))
-        # files that can not be compiled (e.g. templates, code for another
-        # Python version) are reported by compileall, but are no failure
-        execute(cmd, project.runner, project.timings, check=False)
     return tuple(removed)
 
 
@@ -357,8 +349,10 @@ def fix_problems(
       Reinstalling alone would link the changed file again, so the cache entries
       of the affected packages are removed first.
       See https://github.com/astral-sh/uv/issues/22979
-    - The venv is synced with uv.lock.
-    - The bytecode is brought in sync with the sources.
+    - Bytecode without source is removed.
+    - The venv is synced with uv.lock. uv compiles the bytecode of the complete
+      venv (if the setting ``compile_bytecode`` is enabled), as a protected venv
+      can not cache it later. uv only compiles missing or outdated bytecode.
     - The venv is protected (if enabled).
 
     Returns:
@@ -384,6 +378,7 @@ def fix_problems(
             if problem.kind == "untracked":
                 problem.path.unlink(missing_ok=True)
                 removed.append(problem.path)
+        removed.extend(remove_orphaned_bytecode(project))
         if reinstall:
             # --force: without it uv waits for other uv processes using the cache,
             # e.g. forever if uvrev itself was started with uv run or uvx
@@ -394,7 +389,6 @@ def fix_problems(
             *(f"--reinstall-package={package}" for package in reinstall),
             project=project,
         )
-        removed.extend(sync_bytecode(project))
     return reinstall, tuple(removed), regenerate
 
 

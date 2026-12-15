@@ -134,7 +134,7 @@ with the content of their wheels, and the files of the virtual environment itsel
 - uv also reinstalls a package that was replaced by another build of the same version, as it is
   installed from another source than the one in `uv.lock`.
 - The bytecode (`__pycache__`) is brought in sync with the sources: without source it is removed,
-  the rest is compiled again (setting `compile_bytecode`).
+  the rest is compiled again by uv (setting `compile_bytecode`).
 - The `.venv` is protected and `.unprotected` is removed.
 
 The `.venv` and the uv cache are kept, so running processes are not disturbed more than necessary.
